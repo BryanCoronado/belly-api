@@ -44,6 +44,11 @@ class RecordatorioControllerApi extends BaseController
         return $this->ejecutar(static fn () => recordatorios()->cancelar($id));
     }
 
+    public function reintentar(int $id)
+    {
+        return $this->ejecutar(static fn () => recordatorios()->reintentar($id));
+    }
+
     /** @return array<string, mixed> */
     private function datos(): array
     {

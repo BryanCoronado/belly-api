@@ -172,6 +172,29 @@ class RecordatorioUseCase
         return $this->ver($id);
     }
 
+    /** Vuelve a poner en cola un recordatorio fallido (p. ej. error del socket). */
+    public function reintentar(int $id): array
+    {
+        $modelo = new RecordatorioModel();
+        $fila = $modelo->find($id);
+        if (! is_array($fila)) {
+            throw new DomainException('No encontramos ese recordatorio.');
+        }
+        if ($fila['estado'] !== 'fallido') {
+            throw new DomainException('Solo se pueden reintentar recordatorios fallidos.');
+        }
+
+        $modelo->update($id, [
+            'estado' => 'programado',
+            'programado_at' => date('Y-m-d H:i:s'),
+            'terminado_at' => null,
+            'detalle' => null,
+            'id_envio' => null,
+        ]);
+
+        return $this->ver($id);
+    }
+
     /** Lo llama el socket: lanza los recordatorios cuya hora ya pasó. */
     public function procesarPendientes(int $limite = 20): int
     {

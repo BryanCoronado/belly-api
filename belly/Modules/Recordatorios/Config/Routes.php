@@ -17,6 +17,7 @@ $routes->group('v1/recordatorios', ['filter' => ['authFilter', 'permisosFilter:m
 $routes->group('v1/recordatorios', ['filter' => ['authFilter', 'permisosFilter:mod_envios_masivos_access,acc_crear']] + $opciones, static function ($routes) {
     $routes->post('/', 'RecordatorioControllerApi::crear', ['as' => 'apiv1_recordatorios_crear']);
     $routes->put('(:num)/cancelar', 'RecordatorioControllerApi::cancelar/$1', ['as' => 'apiv1_recordatorios_cancelar']);
+    $routes->put('(:num)/reintentar', 'RecordatorioControllerApi::reintentar/$1', ['as' => 'apiv1_recordatorios_reintentar']);
 });
 
 $routes->post('v1/interno/recordatorios/procesar', 'RecordatorioInternoControllerApi::procesar', $opciones + ['as' => 'apiv1_recordatorios_procesar']);

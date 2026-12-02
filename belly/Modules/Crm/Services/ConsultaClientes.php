@@ -3,6 +3,7 @@
 namespace Belly\Crm\Services;
 
 use Belly\Services\Autorizacion;
+use Belly\Services\ContextoEmpresa;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
@@ -42,6 +43,10 @@ final class ConsultaClientes
             return null;
         }
         $usuario = Autorizacion::usuario();
+        // Socket/webhooks: no hay login, pero ContextoEmpresa ya acota la empresa.
+        if ($usuario === null && ContextoEmpresa::actual() !== null) {
+            return null;
+        }
         if ($usuario === null) {
             throw new DomainException('Tu sesión terminó. Vuelve a entrar.');
         }

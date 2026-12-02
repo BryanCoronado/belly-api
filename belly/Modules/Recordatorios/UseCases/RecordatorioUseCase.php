@@ -113,9 +113,10 @@ class RecordatorioUseCase
             $plantilla = $this->plantillaValida($datos['plantilla'] ?? null);
         }
 
-        $cuando = $this->parsearCuando((string) ($datos['programado_at'] ?? ''));
         $filtros = ConsultaClientes::filtrosDe((array) ($datos['filtros'] ?? []));
         $idCita = (int) ($datos['id_cita'] ?? 0) ?: null;
+        $inmediato = ! empty($datos['inmediato']) || $idCita !== null;
+        $cuando = $this->parsearCuando((string) ($datos['programado_at'] ?? ''), $inmediato);
         $contexto = $this->contextoDe($datos['contexto'] ?? null, $idCita);
         $this->exigirSegmento($filtros);
 
@@ -333,7 +334,7 @@ class RecordatorioUseCase
         return (int) ($this->envios->audiencia($filtros)['total'] ?? 0);
     }
 
-    private function parsearCuando(string $raw): DateTimeImmutable
+    private function parsearCuando(string $raw, bool $inmediato = false): DateTimeImmutable
     {
         $raw = trim($raw);
         if ($raw === '') {
@@ -350,7 +351,11 @@ class RecordatorioUseCase
         $cuando = $cuando->setTimezone($tz);
         $ahora = new DateTimeImmutable('now', $tz);
 
-        if ($cuando->getTimestamp() < $ahora->getTimestamp() + self::MIN_MINUTOS * 60) {
+        if ($inmediato) {
+            if ($cuando->getTimestamp() < $ahora->getTimestamp()) {
+                $cuando = $ahora;
+            }
+        } elseif ($cuando->getTimestamp() < $ahora->getTimestamp() + self::MIN_MINUTOS * 60) {
             throw new DomainException('Programa al menos ' . self::MIN_MINUTOS . ' minutos en el futuro.');
         }
         if ($cuando->getTimestamp() > $ahora->getTimestamp() + self::MAX_DIAS * 86400) {

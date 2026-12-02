@@ -240,11 +240,15 @@ class CitaUseCase
         helper('vip2system');
         $cita = $this->ver($idCita);
         $inicio = new DateTimeImmutable((string) $cita['inicio_at']);
-        $cuando = $inicio->modify('-' . max(5, $minutosAntes) . ' minutes');
+        $minutosAntes = max(0, $minutosAntes);
+        $cuando = $minutosAntes > 0
+            ? $inicio->modify('-' . $minutosAntes . ' minutes')
+            : $inicio;
         $tz = new DateTimeZone(config('App')->appTimezone);
         $ahora = new DateTimeImmutable('now', $tz);
-        if ($cuando->getTimestamp() < $ahora->getTimestamp() + 5 * 60) {
-            throw new DomainException('El aviso quedaría demasiado pronto. Agenda la cita más adelante o reduce los minutos de anticipación.');
+        // Si el aviso ya pasó o es inmediato, sale en el próximo ciclo del socket.
+        if ($cuando->getTimestamp() < $ahora->getTimestamp()) {
+            $cuando = $ahora;
         }
 
         $modo = (string) ($datos['aviso_modo'] ?? 'texto');
@@ -273,6 +277,7 @@ class CitaUseCase
             'programado_at' => $cuando->format('Y-m-d H:i:s'),
             'id_cita' => $idCita,
             'contexto' => $contexto,
+            'inmediato' => true,
         ];
 
         $recordatorio = recordatorios()->crear($payload);

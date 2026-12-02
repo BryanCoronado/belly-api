@@ -251,11 +251,26 @@ final class ValidadorFlujo
                 break;
 
             case TiposNodo::ESPERA:
-                $cantidad = (int) ($d['cantidad'] ?? 0);
-                if (! in_array($d['unidad'] ?? 'segundos', self::UNIDADES, true) || $cantidad < 1) {
-                    $this->error($id, 'Indica cuánto tiempo debe esperar el bot.');
-                } elseif ($cantidad * $this->factorUnidad((string) ($d['unidad'] ?? 'segundos')) > TiposNodo::MAX_ESPERA_SEGUNDOS) {
-                    $this->error($id, 'La espera máxima es de 30 días.');
+                $this->validarCuando($id, $d, false);
+                break;
+
+            case TiposNodo::PROGRAMADO:
+                $this->validarCuando($id, $d, true);
+                $tieneLibre = trim((string) ($d['texto'] ?? '')) !== ''
+                    || (trim((string) ($d['url'] ?? '')) !== '' && ($d['media'] ?? 'ninguno') !== 'ninguno');
+                $tienePlantilla = trim((string) ($d['plantilla_id'] ?? '')) !== ''
+                    && trim((string) ($d['plantilla_name'] ?? '')) !== '';
+                if (! $tieneLibre && ! $tienePlantilla) {
+                    $this->error($id, 'Escribe el mensaje libre o elige una plantilla de Meta.');
+                }
+                if ($tieneLibre && isset($d['media']) && ! in_array($d['media'], self::MEDIAS, true)) {
+                    $this->error($id, 'El tipo de archivo del recordatorio no es válido.');
+                }
+                if ($tieneLibre && ($d['media'] ?? 'ninguno') !== 'ninguno' && trim((string) ($d['url'] ?? '')) === '') {
+                    $this->error($id, 'Sube la foto, video o archivo del recordatorio.');
+                }
+                if ($tieneLibre && ! $tienePlantilla) {
+                    $this->aviso($id, 'Si pasan más de 24 h sin mensaje del cliente, WhatsApp solo acepta plantillas de Meta. Conviene elegir una de respaldo.');
                 }
                 break;
 
@@ -392,7 +407,7 @@ final class ValidadorFlujo
         foreach ($porId as $nodo) {
             if (in_array($nodo['tipo'] ?? '', [
                 TiposNodo::MENSAJE, TiposNodo::CATALOGO, TiposNodo::BOTONES, TiposNodo::LISTA, TiposNodo::PREGUNTA,
-                TiposNodo::FORMULARIO, TiposNodo::UBICACION, TiposNodo::ASESOR, TiposNodo::FIN,
+                TiposNodo::FORMULARIO, TiposNodo::UBICACION, TiposNodo::ASESOR, TiposNodo::FIN, TiposNodo::PROGRAMADO,
             ], true)) {
                 $envian++;
             }
@@ -410,6 +425,31 @@ final class ValidadorFlujo
             'dias' => 86400,
             default => 1,
         };
+    }
+
+    /** @param array<string, mixed> $d */
+    private function validarCuando(string $id, array $d, bool $esRecordatorio): void
+    {
+        $cuando = (string) ($d['cuando'] ?? 'despues');
+        if (! in_array($cuando, ['despues', 'a_la_hora'], true)) {
+            $this->error($id, 'Elige cuándo debe enviarse el recordatorio.');
+
+            return;
+        }
+        if ($cuando === 'a_la_hora') {
+            $hora = trim((string) ($d['hora'] ?? ''));
+            if (! preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $hora)) {
+                $this->error($id, 'Indica la hora en formato 09:00.');
+            }
+
+            return;
+        }
+        $cantidad = (int) ($d['cantidad'] ?? 0);
+        if (! in_array($d['unidad'] ?? 'segundos', self::UNIDADES, true) || $cantidad < 1) {
+            $this->error($id, $esRecordatorio ? 'Indica cuánto tiempo debe esperar antes de enviar.' : 'Indica cuánto tiempo debe esperar el bot.');
+        } elseif ($cantidad * $this->factorUnidad((string) ($d['unidad'] ?? 'segundos')) > TiposNodo::MAX_ESPERA_SEGUNDOS) {
+            $this->error($id, 'La espera máxima es de 30 días.');
+        }
     }
 
     private function textoObligatorio(string $id, string $texto, string $mensaje, int $max): void

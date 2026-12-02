@@ -984,7 +984,7 @@ class MensajeUseCase {
                     'media_path' => $headerMediaPath,
                     'cod_error' => $responseData['error']['code'] ?? null,
                     'id_mensaje_responde' => $datos['id_mensaje_responde'] ?? null,
-                    'contesta' => 'usuario',
+                    'contesta' => in_array(($datos['contesta'] ?? ''), ['usuario', 'bot'], true) ? $datos['contesta'] : 'usuario',
                     'id_usuario' => $datos['id_usuario'] ?? null,
                     'media_type' => $mediaTipoGuardar,
                 ];

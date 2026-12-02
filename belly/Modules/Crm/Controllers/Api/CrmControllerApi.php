@@ -150,7 +150,15 @@ class CrmControllerApi extends BaseController
 
     public function audiencia()
     {
-        return $this->ejecutar(fn () => crm_envios()->audiencia((array) ($this->datos()['filtros'] ?? [])));
+        return $this->ejecutar(function () {
+            $datos = $this->datos();
+            $modo = (string) ($datos['modo'] ?? '');
+            if (! in_array($modo, ['texto', 'plantilla'], true)) {
+                $modo = null;
+            }
+
+            return crm_envios()->audiencia((array) ($datos['filtros'] ?? []), $modo);
+        });
     }
 
     public function plantillas()

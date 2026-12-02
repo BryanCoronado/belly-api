@@ -47,6 +47,8 @@ servidor.listen(config.puerto, config.host, () => {
 tareaPeriodica('/v1/interno/flujos/procesar', 'retomar los flujos', 10_000)
 // Y que mande la siguiente tanda de los envíos masivos en curso.
 tareaPeriodica('/v1/interno/envios/procesar', 'avanzar los envíos masivos', 5_000)
+// Recordatorios CRM programados (por etiqueta/filtros) cuya hora ya llegó.
+tareaPeriodica('/v1/interno/recordatorios/procesar', 'lanzar recordatorios', 15_000)
 
 /** Nunca corre dos veces a la vez: si el API tarda, se salta ese turno. */
 function tareaPeriodica(ruta, descripcion, cada) {

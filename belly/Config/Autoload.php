@@ -27,6 +27,8 @@ class Autoload extends AutoloadConfig {
         'Belly\Reparto' => ROOTPATH . 'belly/Modules/Reparto',
         'Belly\AgenteIa' => ROOTPATH . 'belly/Modules/AgenteIa',
         'Belly\Crm' => ROOTPATH . 'belly/Modules/Crm',
+        'Belly\Recordatorios' => ROOTPATH . 'belly/Modules/Recordatorios',
+        'Belly\Citas' => ROOTPATH . 'belly/Modules/Citas',
     ];
 
     public $classmap = [];

@@ -11,7 +11,7 @@ use DomainException;
  * Arma la consulta de clientes de la empresa con los filtros del CRM.
  * Quien no es administrador solo ve a los clientes que atiende o atendió.
  *
- * Filtros: q, id_etapa, id_tipo (0 = sin tipo), id_etiqueta, ventana ('abierta' | 'cerrada'), id_asesor.
+ * Filtros: q, id_cliente, id_etapa, id_tipo (0 = sin tipo), id_etiqueta, ventana ('abierta' | 'cerrada'), id_asesor.
  */
 final class ConsultaClientes
 {
@@ -125,6 +125,11 @@ final class ConsultaClientes
             $builder->where($this->sqlAtendidoPor($asesor), null, false);
         }
 
+        $idsCliente = $this->listaIds($filtros['id_cliente'] ?? null);
+        if ($idsCliente !== []) {
+            $builder->whereIn('c.id', $idsCliente);
+        }
+
         $q = trim((string) ($filtros['q'] ?? ''));
         if ($q !== '') {
             $builder->groupStart()
@@ -192,6 +197,7 @@ final class ConsultaClientes
     {
         return [
             'q' => $entrada['q'] ?? null,
+            'id_cliente' => $entrada['id_cliente'] ?? null,
             'id_etapa' => $entrada['id_etapa'] ?? null,
             'id_tipo' => $entrada['id_tipo'] ?? null,
             'id_etiqueta' => $entrada['id_etiqueta'] ?? null,

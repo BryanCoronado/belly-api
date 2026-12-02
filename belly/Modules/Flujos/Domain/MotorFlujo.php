@@ -124,6 +124,13 @@ final class MotorFlujo
         $estado['reanudar_en'] = null;
         $estado['variables'] = array_merge($estado['variables'] ?? [], $this->variablesDeReloj($ahora));
 
+        if ($nodo['tipo'] === TiposNodo::PROGRAMADO) {
+            $mensajes = $this->mensajesRecordatorio((array) ($nodo['datos'] ?? []), $estado['variables'] ?? []);
+            $destino = $grafo->destino($nodo['id'], TiposNodo::SALIDA_SIGUIENTE);
+
+            return $this->recorrer($grafo, $destino, $estado, $mensajes, $ahora);
+        }
+
         $salida = $nodo['tipo'] === TiposNodo::ESPERA ? TiposNodo::SALIDA_SIGUIENTE : TiposNodo::SALIDA_SIN_RESPUESTA;
 
         return $this->recorrer($grafo, $grafo->destino($nodo['id'], $salida), $estado, [], $ahora);
@@ -190,7 +197,7 @@ final class MotorFlujo
                     break;
 
                 case TiposNodo::ESPERA:
-                    $segundos = TiposNodo::segundosDeEspera($datos);
+                    $segundos = TiposNodo::segundosHastaProgramado($datos, $ahora);
                     if ($segundos > TiposNodo::ESPERA_EN_LINEA) {
                         $mensajes[] = ['tipo' => 'espera', 'segundos' => $segundos];
                         $estado['nodo'] = $id;
@@ -202,6 +209,23 @@ final class MotorFlujo
                     if ($segundos > 0) {
                         $mensajes[] = ['tipo' => 'pausa', 'segundos' => $segundos];
                     }
+                    $siguiente = $grafo->destino($id, TiposNodo::SALIDA_SIGUIENTE);
+                    break;
+
+                case TiposNodo::PROGRAMADO:
+                    $segundos = TiposNodo::segundosHastaProgramado($datos, $ahora);
+                    if ($segundos > TiposNodo::ESPERA_EN_LINEA) {
+                        $mensajes[] = ['tipo' => 'espera', 'segundos' => $segundos];
+                        $estado['nodo'] = $id;
+                        $estado['estado'] = 'esperando';
+                        $estado['reanudar_en'] = $segundos;
+
+                        return ['mensajes' => $mensajes, 'estado' => $estado];
+                    }
+                    if ($segundos > 0) {
+                        $mensajes[] = ['tipo' => 'pausa', 'segundos' => $segundos];
+                    }
+                    array_push($mensajes, ...$this->mensajesRecordatorio($datos, $vars));
                     $siguiente = $grafo->destino($id, TiposNodo::SALIDA_SIGUIENTE);
                     break;
 
@@ -500,6 +524,40 @@ final class MotorFlujo
         }
 
         return $mensajes;
+    }
+
+    /**
+     * Recordatorio: el enviador elige libre (24 h abiertas) o plantilla Meta (ventana cerrada).
+     *
+     * @param array<string, mixed> $datos
+     * @param array<string, mixed> $vars
+     * @return list<array>
+     */
+    private function mensajesRecordatorio(array $datos, array $vars): array
+    {
+        $libre = $this->mensajesDeTexto($datos, $vars);
+        $plantillaId = trim((string) ($datos['plantilla_id'] ?? ''));
+        $plantillaNombre = trim((string) ($datos['plantilla_name'] ?? ''));
+
+        $plantilla = null;
+        if ($plantillaId !== '' && $plantillaNombre !== '') {
+            $params = [];
+            foreach ((array) ($datos['plantilla_params'] ?? []) as $param) {
+                $params[] = Texto::plantilla(trim((string) $param), $vars);
+            }
+            $plantilla = [
+                'template_id' => $plantillaId,
+                'template_name' => $plantillaNombre,
+                'language' => trim((string) ($datos['plantilla_language'] ?? 'es')) ?: 'es',
+                'parameters' => $params,
+            ];
+        }
+
+        if ($libre === [] && $plantilla === null) {
+            return [];
+        }
+
+        return [['tipo' => 'recordatorio', 'mensajes' => $libre, 'plantilla' => $plantilla]];
     }
 
     private function mensajeDeEspera(array $nodo, array $vars): array

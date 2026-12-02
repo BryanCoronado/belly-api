@@ -406,6 +406,20 @@ if (!function_exists('crm_envios')) {
     }
 }
 
+if (!function_exists('recordatorios')) {
+    function recordatorios(): \Belly\Recordatorios\UseCases\RecordatorioUseCase
+    {
+        return service('RecordatorioUseCase');
+    }
+}
+
+if (!function_exists('citas')) {
+    function citas(): \Belly\Citas\UseCases\CitaUseCase
+    {
+        return service('CitaUseCase');
+    }
+}
+
 if (!function_exists('crm_dashboard')) {
     function crm_dashboard(): \Belly\Crm\UseCases\DashboardCrmUseCase
     {

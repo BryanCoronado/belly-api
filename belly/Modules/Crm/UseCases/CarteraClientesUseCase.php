@@ -89,7 +89,7 @@ class CarteraClientesUseCase
             ->where('cv.id_empresa', $this->consulta->idEmpresa())
             ->where('cv.deleted_at', null)
             ->orderBy('cv.id', 'DESC')
-            ->limit(5)
+            ->limit(20)
             ->get()->getResultArray();
 
         return $cliente;
@@ -130,7 +130,7 @@ class CarteraClientesUseCase
                 $perfil[$campo] = $valor === '' ? null : $valor;
             }
         }
-        if (isset($perfil['correo']) && filter_var($perfil['correo'], FILTER_VALIDATE_EMAIL) === false) {
+        if (array_key_exists('correo', $perfil) && $perfil['correo'] !== null && filter_var($perfil['correo'], FILTER_VALIDATE_EMAIL) === false) {
             throw new DomainException('Ese correo no es válido.');
         }
         if ($perfil !== []) {

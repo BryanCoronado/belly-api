@@ -33,44 +33,139 @@ class EnvioMasivoUseCase
         $this->ajustes = $ajustes ?? new AjustesCrmUseCase($this->consulta);
     }
 
-    /** Cuántos clientes recibirían el envío con esos filtros. @return array<string, int> */
-    public function audiencia(array $filtros): array
+    /**
+     * Cuántos clientes recibirían el envío y una muestra de quiénes son.
+     *
+     * @return array{total:int, en_ventana:int, fuera_ventana:int, bloqueados:int, clientes:list<array{id:int, nombre:string, telefono:?string, id_etapa:?int}>, muestra:int}
+     */
+    public function audiencia(array $filtros, ?string $modo = null, int $limiteMuestra = 40): array
     {
         $filtros = ConsultaClientes::filtrosDe($filtros);
         $primera = $this->ajustes->idPrimeraEtapa();
+        $limiteMuestra = max(1, min(100, $limiteMuestra));
 
         $total = $this->contactables($this->consulta->builder($filtros, $primera))->countAllResults();
         $enVentana = $this->contactables($this->consulta->builder(['ventana' => 'abierta'] + $filtros, $primera))->countAllResults();
         $bloqueados = $this->consulta->builder($filtros, $primera)->where($this->sqlBloqueado(), null, false)->countAllResults();
+
+        $filtrosLista = $modo === 'texto' ? ['ventana' => 'abierta'] + $filtros : $filtros;
+        $filas = $this->contactables($this->consulta->builder($filtrosLista, $primera))
+            ->select('c.id, c.telefono, c.id_etapa, cp.nombre, cp.apellido, cp.nombre_completo')
+            ->orderBy('cp.nombre_completo', 'ASC')
+            ->orderBy('c.id', 'ASC')
+            ->limit($limiteMuestra)
+            ->get()->getResultArray();
+
+        $clientes = array_map(static function (array $f): array {
+            $nombre = trim((string) ($f['nombre_completo'] ?? ''))
+                ?: trim(trim((string) ($f['nombre'] ?? '')) . ' ' . trim((string) ($f['apellido'] ?? '')));
+
+            return [
+                'id' => (int) $f['id'],
+                'nombre' => $nombre !== '' ? $nombre : 'Sin nombre',
+                'telefono' => $f['telefono'] !== null && $f['telefono'] !== '' ? (string) $f['telefono'] : null,
+                'id_etapa' => $f['id_etapa'] !== null ? (int) $f['id_etapa'] : null,
+            ];
+        }, $filas);
 
         return [
             'total' => $total,
             'en_ventana' => $enVentana,
             'fuera_ventana' => max(0, $total - $enVentana),
             'bloqueados' => $bloqueados,
+            'clientes' => $clientes,
+            'muestra' => count($clientes),
         ];
     }
 
     /** @return list<array<string, mixed>> */
     public function plantillas(): array
     {
-        $app = $this->appDeEmpresa();
-        $resultado = plantilla()->obtenerPlantillasTodas(['id_app' => (int) $app['id'], 'per_page' => 100]);
+        try {
+            $app = $this->appDeEmpresa();
+            $resultado = plantilla()->obtenerPlantillasTodas(['id_app' => (int) $app['id'], 'per_page' => 100]);
 
-        // Sin marca interna cuenta como activa: basta con que Meta la haya aprobado.
-        return array_values(array_filter(
-            (array) ($resultado['data'] ?? []),
-            static fn ($p) => is_array($p)
-                && strtoupper((string) ($p['status'] ?? '')) === 'APPROVED'
-                && in_array($p['id_estado_sistema'] ?? null, [null, 1, '1'], true)
-        ));
+            // Sin marca interna cuenta como activa: basta con que Meta la haya aprobado.
+            $lista = array_values(array_filter(
+                (array) ($resultado['data'] ?? []),
+                static fn ($p) => is_array($p)
+                    && strtoupper((string) ($p['status'] ?? '')) === 'APPROVED'
+                    && in_array($p['id_estado_sistema'] ?? null, [null, 1, '1'], true)
+            ));
+            if ($lista !== []) {
+                return $lista;
+            }
+        } catch (\Throwable $e) {
+            log_message('warning', '[ENVIOS] plantillas Meta: ' . $e->getMessage());
+        }
+
+        // Local / mock: plantillas de prueba para poder armar envíos y recordatorios.
+        if (ENVIRONMENT !== 'production' && filter_var(env('WHATSAPP_MOCK', false), FILTER_VALIDATE_BOOLEAN)) {
+            return $this->plantillasDemoLocal();
+        }
+
+        return [];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function plantillasDemoLocal(): array
+    {
+        return [
+            [
+                'id' => 'local_demo_aviso',
+                'name' => 'aviso_local',
+                'language' => 'es',
+                'status' => 'APPROVED',
+                'id_estado_sistema' => 1,
+                'category' => 'UTILITY',
+                'components' => [
+                    [
+                        'type' => 'BODY',
+                        'text' => 'Hola {{1}}, te escribimos para recordarte: {{2}}.',
+                    ],
+                ],
+            ],
+            [
+                'id' => 'local_demo_cita',
+                'name' => 'cita_local',
+                'language' => 'es',
+                'status' => 'APPROVED',
+                'id_estado_sistema' => 1,
+                'category' => 'UTILITY',
+                'components' => [
+                    [
+                        'type' => 'BODY',
+                        'text' => 'Hola {{1}}, te recordamos tu cita "{{2}}" el {{3}} a las {{4}}.',
+                    ],
+                ],
+            ],
+        ];
     }
 
     /** @param array<string, mixed> $datos @return array<string, mixed> */
     public function crear(array $datos): array
     {
+        $usuario = Autorizacion::usuario();
+        if ($usuario === null || (int) ($usuario->id ?? 0) <= 0) {
+            throw new DomainException('Inicia sesión para crear el envío.');
+        }
+
+        return $this->crearConUsuario($datos, (int) $usuario->id);
+    }
+
+    /**
+     * Crea un envío a nombre de un usuario (p. ej. al vencer un recordatorio programado).
+     *
+     * @param array<string, mixed> $datos
+     * @return array<string, mixed>
+     */
+    public function crearConUsuario(array $datos, int $idUsuario): array
+    {
         helper('vip2system');
         cupo()->exigirEnvio();
+        if ($idUsuario <= 0) {
+            throw new DomainException('Falta el usuario del envío.');
+        }
         $nombre = trim((string) ($datos['nombre'] ?? ''));
         if ($nombre === '' || mb_strlen($nombre) > 120) {
             throw new DomainException('Ponle un nombre al envío (hasta 120 letras).');
@@ -92,7 +187,6 @@ class EnvioMasivoUseCase
         }
 
         $app = $this->appDeEmpresa();
-        $usuario = Autorizacion::usuario();
         $filtros = ConsultaClientes::filtrosDe((array) ($datos['filtros'] ?? []));
         $filtrosAudiencia = $modo === 'texto' ? ['ventana' => 'abierta'] + $filtros : $filtros;
 
@@ -120,7 +214,7 @@ class EnvioMasivoUseCase
         $idEnvio = (int) $modelo->insert([
             'id_empresa' => $idEmpresa,
             'id_app' => (int) $app['id'],
-            'id_usuario' => (int) $usuario->id,
+            'id_usuario' => $idUsuario,
             'nombre' => $nombre,
             'modo' => $modo,
             'mensaje' => $mensaje,
@@ -304,7 +398,7 @@ class EnvioMasivoUseCase
     private function enviarA(array $envio, int $idCliente): array
     {
         $cliente = $this->db->table('cliente c')
-            ->select('c.id, c.telefono, c.wa_user_id, cp.nombre, cp.nombre_completo')
+            ->select('c.id, c.telefono, c.wa_user_id, cp.nombre, cp.apellido, cp.nombre_completo, cp.distrito')
             ->join('cliente_perfil cp', 'cp.id_cliente = c.id AND cp.deleted_at IS NULL', 'left')
             ->where('c.id', $idCliente)->where('c.id_empresa', $envio['id_empresa'])->where('c.deleted_at', null)
             ->get()->getRowArray();
@@ -326,13 +420,13 @@ class EnvioMasivoUseCase
         }
 
         [$idConversacion, $esNueva] = $this->conversacionPara($envio, $idCliente);
-        $nombre = $this->primerNombre((string) ($cliente['nombre'] ?: $cliente['nombre_completo'] ?: ''));
+        $vars = $this->variablesCliente($cliente);
         $idUsuario = (int) $envio['id_usuario'];
 
         if ($envio['modo'] === 'texto') {
             $resultado = mensaje()->crearMensajeYEnviarWhatsapp([
                 'id_conversacion' => $idConversacion,
-                'mensaje' => $this->personalizar((string) $envio['mensaje'], $nombre, false),
+                'mensaje' => $this->personalizar((string) $envio['mensaje'], $vars, false),
                 'contesta' => 'usuario',
                 'id_usuario' => $idUsuario,
                 'request_id' => 'masivo_' . $envio['id'] . '_' . $idCliente,
@@ -344,7 +438,7 @@ class EnvioMasivoUseCase
                 'template_id' => $plantilla['id'] ?? '',
                 'template_name' => $plantilla['name'] ?? '',
                 'language' => $plantilla['language'] ?? 'es',
-                'parameters' => array_map(fn ($valor) => ['type' => 'text', 'text' => $this->personalizar((string) $valor, $nombre, true)], $plantilla['parametros'] ?? []),
+                'parameters' => array_map(fn ($valor) => ['type' => 'text', 'text' => $this->personalizar((string) $valor, $vars, true)], $plantilla['parametros'] ?? []),
                 'id_usuario' => $idUsuario,
             ]);
         }
@@ -464,13 +558,40 @@ class EnvioMasivoUseCase
         ];
     }
 
-    /** {{nombre}} se cambia por el primer nombre del cliente. */
-    private function personalizar(string $texto, string $nombre, bool $nuncaVacio): string
+    /**
+     * Sustituye {{nombre}}, {{nombre_completo}}, {{apellido}}, {{telefono}}, {{distrito}}, {{fecha}}, {{hora}}.
+     *
+     * @param array<string, string> $vars
+     */
+    private function personalizar(string $texto, array $vars, bool $nuncaVacio): string
     {
-        $resultado = trim(preg_replace('/\{\{\s*nombre\s*\}\}/iu', $nombre, $texto) ?? $texto);
+        $resultado = $texto;
+        foreach ($vars as $clave => $valor) {
+            $resultado = preg_replace('/\{\{\s*' . preg_quote((string) $clave, '/') . '\s*\}\}/iu', $valor, $resultado) ?? $resultado;
+        }
+        $resultado = trim($resultado);
         $resultado = preg_replace('/[ \t]+([,.!?])/u', '$1', $resultado) ?? $resultado;
 
         return $nuncaVacio && $resultado === '' ? 'cliente' : $resultado;
+    }
+
+    /** @param array<string, mixed> $cliente @return array<string, string> */
+    private function variablesCliente(array $cliente): array
+    {
+        $nombreCrudo = trim((string) ($cliente['nombre'] ?: $cliente['nombre_completo'] ?: ''));
+        $completo = trim((string) ($cliente['nombre_completo'] ?: trim(($cliente['nombre'] ?? '') . ' ' . ($cliente['apellido'] ?? ''))));
+        $tz = config('App')->appTimezone;
+        $ahora = new \DateTimeImmutable('now', new \DateTimeZone($tz));
+
+        return [
+            'nombre' => $this->primerNombre($nombreCrudo),
+            'nombre_completo' => $completo !== '' ? mb_convert_case($completo, MB_CASE_TITLE, 'UTF-8') : '',
+            'apellido' => trim((string) ($cliente['apellido'] ?? '')),
+            'telefono' => trim((string) ($cliente['telefono'] ?? '')),
+            'distrito' => trim((string) ($cliente['distrito'] ?? '')),
+            'fecha' => $ahora->format('d/m/Y'),
+            'hora' => $ahora->format('H:i'),
+        ];
     }
 
     private function primerNombre(string $nombre): string

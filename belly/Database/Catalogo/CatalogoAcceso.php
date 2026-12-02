@@ -87,9 +87,11 @@ final class CatalogoAcceso
             self::modulo(26, 32, self::ATENCION, 5, 'Todos los clientes', 'mod_leads_clientes', '/leads/clientes', 'people', 1),
             self::modulo(25, 31, self::ATENCION, 5, 'Lista negra', 'mod_leads_lista_negra', '/leads/lista-negra', 'person', 2),
 
+            self::modulo(44, self::ID_PERMISO_CHAT, self::ATENCION, null, 'Citas', 'mod_citas', '/citas', 'calendar', 3),
             self::modulo(40, 48, self::ATENCION, null, 'Envíos masivos', 'mod_envios_masivos', '/envios', 'send', 4),
+            self::modulo(43, 48, self::ATENCION, null, 'Recordatorios', 'mod_recordatorios', '/recordatorios', 'clock', 5),
 
-            self::modulo(11, 11, self::ATENCION, null, 'Asesores', 'mod_asesores', '/asesores', 'person_alt', 5),
+            self::modulo(11, 11, self::ATENCION, null, 'Asesores', 'mod_asesores', '/asesores', 'person_alt', 6),
 
             self::modulo(38, 46, self::ATENCION, null, 'Respuestas automáticas', 'mod_flujos', '/automatizacion', 'bot', 6),
             self::modulo(39, 47, self::ATENCION, null, 'Asistente IA', 'mod_agente_ia', '/agente-ia', 'sparkles', 7),

@@ -21,6 +21,11 @@ final class TiposNodo
     public const ASESOR = 'asesor';
     public const FIN = 'fin';
     public const ESPERA = 'espera';
+    /**
+     * Espera hasta una hora o un lapso y luego envía un mensaje.
+     * Dentro de las 24 h: texto/foto/video libre. Fuera: plantilla de Meta (si está configurada).
+     */
+    public const PROGRAMADO = 'programado';
     public const UBICACION = 'ubicacion';
     /** Marca el interés del contacto (frío, tibio, caliente) sin detener el flujo. */
     public const TEMPERATURA = 'temperatura';
@@ -32,7 +37,7 @@ final class TiposNodo
     public const TODOS = [
         self::INICIO, self::MENSAJE, self::BOTONES, self::LISTA, self::PREGUNTA, self::FORMULARIO,
         self::CONDICION, self::HORARIO, self::VARIABLE, self::ASESOR, self::FIN,
-        self::ESPERA, self::UBICACION, self::TEMPERATURA, self::DIVIDIR, self::CATALOGO,
+        self::ESPERA, self::PROGRAMADO, self::UBICACION, self::TEMPERATURA, self::DIVIDIR, self::CATALOGO,
     ];
 
     /** Niveles que el bot puede marcar (la venta la registra una persona). */
@@ -61,7 +66,7 @@ final class TiposNodo
         $datos = $nodo['datos'] ?? [];
 
         return match ($nodo['tipo'] ?? '') {
-            self::INICIO, self::MENSAJE, self::CATALOGO, self::VARIABLE, self::ESPERA, self::UBICACION, self::TEMPERATURA => [self::SALIDA_SIGUIENTE],
+            self::INICIO, self::MENSAJE, self::CATALOGO, self::VARIABLE, self::ESPERA, self::PROGRAMADO, self::UBICACION, self::TEMPERATURA => [self::SALIDA_SIGUIENTE],
             self::DIVIDIR => ['a', 'b'],
             self::PREGUNTA, self::FORMULARIO => [self::SALIDA_SIGUIENTE, ...self::salidaTiempo($datos)],
             self::BOTONES => [...self::idsOpciones($datos['botones'] ?? []), self::SALIDA_OTRO, ...self::salidaTiempo($datos)],
@@ -75,7 +80,7 @@ final class TiposNodo
     /** Pasos que mandan un mensaje de WhatsApp. */
     public const QUE_MANDAN = [
         self::MENSAJE, self::CATALOGO, self::BOTONES, self::LISTA, self::PREGUNTA,
-        self::FORMULARIO, self::UBICACION, self::ASESOR, self::FIN,
+        self::FORMULARIO, self::UBICACION, self::ASESOR, self::FIN, self::PROGRAMADO,
     ];
 
     /** En modo ahorro, más que esto pide confirmación para activar. */
@@ -120,6 +125,32 @@ final class TiposNodo
         };
 
         return min($cantidad * $factor, self::MAX_ESPERA_SEGUNDOS);
+    }
+
+    /**
+     * Segundos hasta retomar un paso programado o una espera por hora.
+     * cuando=despues → lapso relativo; cuando=a_la_hora → próxima hora HH:MM del reloj.
+     *
+     * @param array<string, mixed> $datos
+     */
+    public static function segundosHastaProgramado(array $datos, \DateTimeImmutable $ahora): int
+    {
+        if (($datos['cuando'] ?? 'despues') === 'a_la_hora') {
+            $hora = trim((string) ($datos['hora'] ?? '09:00'));
+            if (! preg_match('/^(\d{1,2}):(\d{2})$/', $hora, $m)) {
+                return self::segundosDeEspera(['cantidad' => 1, 'unidad' => 'horas']);
+            }
+            $h = min(23, max(0, (int) $m[1]));
+            $i = min(59, max(0, (int) $m[2]));
+            $objetivo = $ahora->setTime($h, $i, 0);
+            if ($objetivo->getTimestamp() <= $ahora->getTimestamp() + 30) {
+                $objetivo = $objetivo->modify('+1 day');
+            }
+
+            return min(max(60, $objetivo->getTimestamp() - $ahora->getTimestamp()), self::MAX_ESPERA_SEGUNDOS);
+        }
+
+        return self::segundosDeEspera($datos);
     }
 
     /** @return list<string> */

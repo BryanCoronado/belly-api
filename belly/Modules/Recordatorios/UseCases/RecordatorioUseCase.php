@@ -21,8 +21,9 @@ use DomainException;
 class RecordatorioUseCase
 {
     private const MAX_DESTINATARIOS = 5000;
-    private const MIN_MINUTOS = 5;
-    private const MAX_DIAS = 90;
+    private const MIN_MINUTOS = 1;
+    private const MAX_DIAS = 365;
+    private const RECURRENCIAS = ['una_vez', 'diario', 'semanal'];
 
     private BaseConnection $db;
     private ConsultaClientes $consulta;
@@ -131,6 +132,14 @@ class RecordatorioUseCase
             throw new DomainException('Puedes programar hasta ' . self::MAX_DESTINATARIOS . ' clientes. Filtra un poco más.');
         }
 
+        $recurrencia = (string) ($datos['recurrencia'] ?? 'una_vez');
+        if (! in_array($recurrencia, self::RECURRENCIAS, true)) {
+            throw new DomainException('La repetición no es válida.');
+        }
+        if ($idCita !== null) {
+            $recurrencia = 'una_vez';
+        }
+
         $app = $this->appDeEmpresa();
         $id = (int) (new RecordatorioModel())->insert([
             'id_empresa' => $this->consulta->idEmpresa(),
@@ -142,6 +151,7 @@ class RecordatorioUseCase
             'plantilla' => $plantilla !== null ? json_encode($plantilla, JSON_UNESCAPED_UNICODE) : null,
             'filtros' => json_encode($filtros, JSON_UNESCAPED_UNICODE),
             'programado_at' => $cuando->format('Y-m-d H:i:s'),
+            'recurrencia' => $recurrencia,
             'estado' => 'programado',
             'total' => $total,
             'id_cita' => $idCita,
@@ -263,13 +273,28 @@ class RecordatorioUseCase
                 'filtros' => is_array($filtros) ? $filtros : [],
             ], (int) $fila['id_usuario']);
 
-            $modelo->update($id, [
-                'estado' => 'terminado',
-                'id_envio' => (int) ($envio['id'] ?? 0) ?: null,
-                'total' => (int) ($envio['total'] ?? $fila['total']),
-                'terminado_at' => date('Y-m-d H:i:s'),
-                'detalle' => null,
-            ]);
+            $idEnvio = (int) ($envio['id'] ?? 0) ?: null;
+            $total = (int) ($envio['total'] ?? $fila['total']);
+            $recurrencia = (string) ($fila['recurrencia'] ?? 'una_vez');
+            if (in_array($recurrencia, ['diario', 'semanal'], true)) {
+                $siguiente = $this->siguienteRecurrencia((string) $fila['programado_at'], $recurrencia);
+                $modelo->update($id, [
+                    'estado' => 'programado',
+                    'programado_at' => $siguiente->format('Y-m-d H:i:s'),
+                    'id_envio' => $idEnvio,
+                    'total' => $total,
+                    'terminado_at' => null,
+                    'detalle' => 'Último envío #' . ($idEnvio ?? '—'),
+                ]);
+            } else {
+                $modelo->update($id, [
+                    'estado' => 'terminado',
+                    'id_envio' => $idEnvio,
+                    'total' => $total,
+                    'terminado_at' => date('Y-m-d H:i:s'),
+                    'detalle' => null,
+                ]);
+            }
         } catch (\Throwable $e) {
             log_message('error', '[RECORDATORIO] id=' . $id . ' ' . $e->getMessage());
             $modelo->update($id, [
@@ -280,6 +305,24 @@ class RecordatorioUseCase
         }
 
         return 1;
+    }
+
+    private function siguienteRecurrencia(string $programadoAt, string $recurrencia): DateTimeImmutable
+    {
+        $tz = new DateTimeZone(config('App')->appTimezone);
+        try {
+            $base = new DateTimeImmutable($programadoAt, $tz);
+        } catch (\Throwable) {
+            $base = new DateTimeImmutable('now', $tz);
+        }
+        $paso = $recurrencia === 'semanal' ? '+1 week' : '+1 day';
+        $siguiente = $base->modify($paso);
+        $ahora = new DateTimeImmutable('now', $tz);
+        while ($siguiente->getTimestamp() <= $ahora->getTimestamp()) {
+            $siguiente = $siguiente->modify($paso);
+        }
+
+        return $siguiente;
     }
 
     /** @param array<string, mixed> $filtros */
@@ -440,6 +483,7 @@ class RecordatorioUseCase
             'plantilla' => is_array($plantilla) ? $plantilla : null,
             'filtros' => is_array($filtros) ? $filtros : [],
             'programado_at' => $fila['programado_at'],
+            'recurrencia' => (string) ($fila['recurrencia'] ?? 'una_vez'),
             'estado' => (string) $fila['estado'],
             'total' => (int) $fila['total'],
             'id_envio' => $fila['id_envio'] !== null ? (int) $fila['id_envio'] : null,

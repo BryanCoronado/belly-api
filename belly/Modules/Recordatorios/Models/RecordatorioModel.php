@@ -17,7 +17,7 @@ class RecordatorioModel extends Model
     protected $protectFields = true;
     protected $allowedFields = [
         'id_empresa', 'id_app', 'id_usuario', 'nombre', 'modo', 'mensaje', 'plantilla', 'filtros',
-        'programado_at', 'estado', 'total', 'id_envio', 'id_cita', 'contexto', 'detalle', 'terminado_at',
+        'programado_at', 'recurrencia', 'estado', 'total', 'id_envio', 'id_cita', 'contexto', 'detalle', 'terminado_at',
     ];
     protected $useTimestamps = true;
     protected $dateFormat = 'datetime';

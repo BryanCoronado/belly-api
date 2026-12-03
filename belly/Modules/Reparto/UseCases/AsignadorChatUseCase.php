@@ -6,6 +6,7 @@ use Belly\Reparto\Domain\MotorReparto;
 use Belly\Reparto\Domain\NodosReparto;
 use Belly\Reparto\Services\DirectorioEmpresa;
 use Belly\Reparto\Services\RepartoRepositorio;
+use Belly\Services\ModulosPlan;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -41,13 +42,79 @@ class AsignadorChatUseCase
             $situacion['azar'] = (int) $contexto['azar'];
         }
 
-        return MotorReparto::decidir(
+        if ($definicion === null && ! ModulosPlan::permite($idEmpresa, 'reparto')) {
+            return $this->sinLienzo($idEmpresa, $situacion, $desdeNodo !== null);
+        }
+
+        $resultado = MotorReparto::decidir(
             $definicion ?? $this->repositorio->definicion($idEmpresa),
             $situacion,
             new DirectorioEmpresa($idEmpresa, $this->repositorio),
             $desdeNodo,
             $salida
         );
+
+        if (($resultado['tipo'] ?? '') === 'agente' && ! ModulosPlan::permite($idEmpresa, 'ia')) {
+            $resultado['tipo'] = 'asesor';
+            $resultado['id_usuario'] = $this->respaldo($idEmpresa);
+            $resultado['id_agente'] = null;
+            $resultado['motivo'] = ModulosPlan::mensaje('ia');
+        }
+
+        return $resultado;
+    }
+
+    /**
+     * Sin el lienzo de reparto: el asistente IA si el plan lo tiene, si no el asesor de siempre.
+     *
+     * @param array{ahora: DateTimeImmutable, recurrente: bool, asesor_previo: ?int, anuncio: bool, texto: string} $situacion
+     * @return array{tipo: string, id_usuario: ?int, id_agente: ?int, nodo: ?string, motivo: string, ruta: list<string>, pasos: list<string>}
+     */
+    private function sinLienzo(int $idEmpresa, array $situacion, bool $forzarHumano): array
+    {
+        if (! $forzarHumano && ModulosPlan::permite($idEmpresa, 'ia')) {
+            $idAgente = $this->agentePorDefecto($idEmpresa);
+            if ($idAgente !== null) {
+                return [
+                    'tipo' => 'agente',
+                    'id_usuario' => null,
+                    'id_agente' => $idAgente,
+                    'nodo' => null,
+                    'motivo' => 'El asistente IA atiende este chat.',
+                    'ruta' => [],
+                    'pasos' => [],
+                ];
+            }
+        }
+
+        $previo = (int) ($situacion['asesor_previo'] ?? 0);
+
+        return [
+            'tipo' => 'asesor',
+            'id_usuario' => $previo > 0 ? $previo : $this->respaldo($idEmpresa),
+            'id_agente' => null,
+            'nodo' => null,
+            'motivo' => 'Tu plan no incluye el reparto automático.',
+            'ruta' => [],
+            'pasos' => [],
+        ];
+    }
+
+    private function agentePorDefecto(int $idEmpresa): ?int
+    {
+        if (! db_connect()->tableExists('agente_ia')) {
+            return null;
+        }
+
+        $fila = db_connect()->table('agente_ia')
+            ->select('id')
+            ->where('id_empresa', $idEmpresa)
+            ->where('activo', 1)
+            ->where('deleted_at', null)
+            ->orderBy('id', 'ASC')
+            ->get()->getRowArray();
+
+        return $fila !== null ? (int) $fila['id'] : null;
     }
 
     /** La persona de respaldo del lienzo (o el primer administrador) para cuando el camino no termina en nadie. */

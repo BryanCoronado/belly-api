@@ -83,6 +83,7 @@ class AuthController extends BaseController
             $creada = empresa()->registrar([
                 'nombre' => $limpios['nombre'],
                 'slug' => '',
+                'codigo_pais' => $limpios['codigo_pais'],
                 'identidad' => $identidad,
                 'admin' => $admin,
             ]);
@@ -211,6 +212,7 @@ class AuthController extends BaseController
                     'operador' => \Belly\Services\Autorizacion::esOperadorDe($usuario),
                     'modo_ahorro' => empresa()->modoAhorro((int) ($usuario->id_empresa ?? 0)),
                     'app_asesor_activa' => empresa()->appAsesorActiva((int) ($usuario->id_empresa ?? 0)),
+                    'cuenta' => (new \Belly\Services\EstadoCuenta())->deEmpresa((int) ($usuario->id_empresa ?? 0)),
                 ],
             ];
             return $this->respond($response, 200);

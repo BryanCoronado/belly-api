@@ -7,6 +7,7 @@ use Belly\AgenteIa\Domain\ModeloLenguaje;
 use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\ClienteOpenAI;
 use Belly\AgenteIa\Services\RespondedorIa;
+use Belly\Services\ModulosPlan;
 
 /**
  * El asistente de IA atendiendo chats de WhatsApp. Contesta hasta que el cliente pide una persona,
@@ -53,6 +54,12 @@ class AtencionIaUseCase
         $sesion = $this->repositorio->sesionActiva($idConversacion);
         if ($sesion === null) {
             return false;
+        }
+
+        if (! ModulosPlan::permite($idEmpresa, 'ia')) {
+            $this->traspasar($idEmpresa, $sesion, null, 'Tu plan no incluye el asistente IA', $texto, $cadena);
+
+            return true;
         }
 
         $agente = $this->repositorio->agente($idEmpresa, (int) $sesion['id_agente']);

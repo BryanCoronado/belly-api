@@ -11,6 +11,8 @@ use Belly\Services\Autorizacion;
 
 class EmpresaUseCase
 {
+    private const PLAN_PRUEBA = 'base';
+
     protected ConfiguracionConfig $config;
 
     public function __construct(ConfiguracionConfig $config)
@@ -130,6 +132,7 @@ class EmpresaUseCase
         $inicial = $this->planInicial();
         $datos['plan'] = $inicial['clave'];
         $datos['id_plan'] = $inicial['id'];
+        $datos['prueba_hasta'] = \Belly\Services\EstadoCuenta::finPrueba();
 
         return $this->guardarEmpresa($datos);
     }
@@ -171,7 +174,14 @@ class EmpresaUseCase
             $empresa->slug = $slug;
             $empresa->plan = $plan;
             $empresa->id_plan = $idPlan;
+            if (! empty($datos['prueba_hasta']) && $db->fieldExists('prueba_hasta', 'empresa')) {
+                $empresa->prueba_hasta = $datos['prueba_hasta'];
+            }
             $empresa->estado = 1;
+            $codigoPais = preg_replace('/\D/', '', (string) ($datos['codigo_pais'] ?? '')) ?? '';
+            if ($codigoPais !== '' && $db->fieldExists('codigo_pais', 'empresa')) {
+                $empresa->codigo_pais = $codigoPais;
+            }
             $this->aplicarIdentidad($empresa, $datos['identidad'] ?? null);
 
             $modelo = $this->modelo();
@@ -263,6 +273,7 @@ class EmpresaUseCase
                 'flujos' => $cupo['plan']['max_flujos'],
             ],
             'estado' => (int) $empresa->estado,
+            'cuenta' => (new \Belly\Services\EstadoCuenta())->deEmpresa((int) $empresa->id),
             'modo_ahorro' => $this->estaEnAhorro($empresa),
         ];
     }
@@ -284,13 +295,19 @@ class EmpresaUseCase
         return $this->planInicial();
     }
 
-    /** Primer plan activo (Gratis): el de menor orden y precio.
+    /** Plan con el que prueba una empresa nueva: Negocio, o el primer plan activo si no está.
      * @return array{clave: string, id: int|null}
      */
     private function planInicial(): array
     {
         if (! db_connect()->tableExists('plan')) {
             return ['clave' => 'gratis', 'id' => null];
+        }
+
+        $negocio = db_connect()->table('plan')->select('id, clave')->where('clave', self::PLAN_PRUEBA)
+            ->where('activo', 1)->where('deleted_at', null)->get()->getRowArray();
+        if ($negocio) {
+            return ['clave' => (string) $negocio['clave'], 'id' => (int) $negocio['id']];
         }
 
         $fila = db_connect()->table('plan')
@@ -466,6 +483,10 @@ class EmpresaUseCase
     public function usuarioPuedeUsarAppAsesor(int $idUsuario, ?int $idEmpresa = null): bool
     {
         if ($idUsuario <= 0) {
+            return false;
+        }
+        $id = (int) ($idEmpresa ?: id_empresa_sesion() ?: 0);
+        if ($id > 0 && ! \Belly\Services\ModulosPlan::permite($id, 'app')) {
             return false;
         }
         if (! $this->appAsesorActiva($idEmpresa)) {

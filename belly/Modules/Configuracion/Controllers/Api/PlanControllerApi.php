@@ -12,7 +12,7 @@ class PlanControllerApi extends BaseController
         try {
             return $this->response->setJSON([
                 'success' => true,
-                'data' => (new PlanUseCase())->listar(),
+                'data' => (new PlanUseCase())->listar($this->codigoPais()),
             ]);
         } catch (\Throwable $e) {
             return $this->error($e);
@@ -64,6 +64,13 @@ class PlanControllerApi extends BaseController
         } catch (\Throwable $e) {
             return $this->error($e);
         }
+    }
+
+    private function codigoPais(): ?string
+    {
+        $codigo = $this->request->getGet('codigo_pais');
+
+        return is_string($codigo) ? $codigo : null;
     }
 
     /** @return array<string, mixed> */

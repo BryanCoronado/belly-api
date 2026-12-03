@@ -2,6 +2,7 @@
 
 namespace Belly\Filters;
 
+use Belly\Services\ModulosPlan;
 use CodeIgniter\Filters\FilterInterface;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
@@ -59,6 +60,9 @@ class AuthFilter implements FilterInterface {
                 $usuario = auth()->getUsuario();
                 $idUsuario = (int) ($usuario->id ?? 0);
                 $idEmpresa = (int) (id_empresa_sesion() ?? ($usuario->id_empresa ?? 0));
+                if (! ModulosPlan::permite($idEmpresa, 'app')) {
+                    return $this->planResponse('app');
+                }
                 if (! empresa()->usuarioPuedeUsarAppAsesor($idUsuario, $idEmpresa)) {
                     return service('response')->setJSON([
                         'status' => ResponseInterface::HTTP_FORBIDDEN,
@@ -67,6 +71,29 @@ class AuthFilter implements FilterInterface {
                             'error' => 'Tu acceso a la app fue bloqueado o la app está desactivada.',
                         ],
                     ])->setStatusCode(ResponseInterface::HTTP_FORBIDDEN);
+                }
+            }
+
+            if ($uso === 'sesion' && ! $this->libreConCuentaVencida($request)) {
+                $idEmpresa = (int) (id_empresa_sesion() ?? (auth()->getUsuario()->id_empresa ?? 0));
+                if ((new \Belly\Services\EstadoCuenta())->bloqueada($idEmpresa)) {
+                    return service('response')->setJSON([
+                        'status' => ResponseInterface::HTTP_PAYMENT_REQUIRED,
+                        'error' => 'CuentaVencida',
+                        'messages' => [
+                            'error' => 'Tu cuenta está pausada por un pago pendiente. Págalo en Membresía para seguir.',
+                        ],
+                    ])->setStatusCode(ResponseInterface::HTTP_PAYMENT_REQUIRED);
+                }
+            }
+
+            if ($uso === 'sesion') {
+                $modulo = ModulosPlan::moduloDeRuta($this->rutaV1($request));
+                if ($modulo !== null) {
+                    $idEmpresa = (int) (id_empresa_sesion() ?? (auth()->getUsuario()->id_empresa ?? 0));
+                    if (! ModulosPlan::permite($idEmpresa, $modulo)) {
+                        return $this->planResponse($modulo);
+                    }
                 }
             }
 
@@ -97,6 +124,38 @@ class AuthFilter implements FilterInterface {
         $ruta = strtolower($request->getUri()->getPath());
 
         return str_contains($ruta, '/descarga') || str_contains($ruta, '/archivo');
+    }
+
+    /** Lo que necesita Membresía para mostrar la deuda y pagarla. */
+    private function libreConCuentaVencida(RequestInterface $request): bool
+    {
+        $ruta = $this->rutaV1($request);
+        foreach (['auth/', 'perfil', 'empresa/pagos', 'empresa/cupo', 'empresa/modo', 'integraciones/whatsapp/costos', 'integraciones/whatsapp/conectado'] as $libre) {
+            if (str_starts_with($ruta, $libre)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function rutaV1(RequestInterface $request): string
+    {
+        $ruta = strtolower($request->getUri()->getPath());
+        $pos = strpos($ruta, 'v1/');
+
+        return $pos === false ? ltrim($ruta, '/') : substr($ruta, $pos + 3);
+    }
+
+    private function planResponse(string $modulo)
+    {
+        return service('response')->setJSON([
+            'status' => ResponseInterface::HTTP_FORBIDDEN,
+            'error' => 'Plan',
+            'messages' => [
+                'error' => ModulosPlan::mensaje($modulo),
+            ],
+        ])->setStatusCode(ResponseInterface::HTTP_FORBIDDEN);
     }
 
     private function unAuthorizedResponse(string $messages) {

@@ -10,13 +10,35 @@ use Belly\Configuracion\Models\PlanModel;
  */
 class CupoPlan
 {
-    /** @return array<string, mixed> */
+    /** Plan con lo que sumaron los adicionales. */
     public function deEmpresa(?int $idEmpresa = null): array
     {
         $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
-        $plan = $this->planDe($id);
+        $plan = $this->planBase($id);
 
-        return $this->presentar($plan);
+        foreach ((new \Belly\Configuracion\UseCases\AdicionalUseCase())->extras($id) as $campo => $unidades) {
+            if ($campo === 'incluye_agente_ia') {
+                $plan['incluye_agente_ia'] = $plan['incluye_agente_ia'] || $unidades > 0;
+            } elseif ((int) ($plan[$campo] ?? 0) > 0) {
+                $plan[$campo] = (int) $plan[$campo] + $unidades;
+            }
+        }
+
+        if (Autorizacion::esEmpresaDueño($id)) {
+            $plan['modulos'] = ModulosPlan::todos();
+        } else {
+            $plan['modulos']['ia'] = (bool) $plan['incluye_agente_ia'];
+        }
+
+        return $plan;
+    }
+
+    /** @return array<string, mixed> */
+    public function planBase(?int $idEmpresa = null): array
+    {
+        $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
+
+        return $this->presentar($this->planDe($id));
     }
 
     /** @return array{plan: array<string, mixed>, uso: array<string, int>} */
@@ -96,7 +118,9 @@ class CupoPlan
 
     public function exigirEnvio(?int $idEmpresa = null): void
     {
-        $this->exigirTope($idEmpresa, 'envios', 'max_envios', 'Este plan no admite más envíos este mes.');
+        $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
+        ModulosPlan::exigir($id, 'envios');
+        $this->exigirTope($id, 'envios', 'max_envios', 'Este plan no admite más envíos este mes.');
     }
 
     public function exigirNumero(?int $idEmpresa = null): void
@@ -155,19 +179,20 @@ class CupoPlan
             return [
                 'id' => 0,
                 'clave' => 'gratis',
-                'nombre' => 'Gratis',
-                'descripcion' => '',
+                'nombre' => 'Prueba',
+                'descripcion' => 'Para conocer Belly con tu WhatsApp, sin pagar.',
                 'precio_mensual' => 0,
                 'moneda' => 'PEN',
-                'max_conversaciones' => 300,
+                'max_conversaciones' => 100,
                 'max_equipos' => 1,
                 'max_personas_equipo' => 2,
-                'max_personas' => 3,
+                'max_personas' => 2,
                 'max_flujos' => 1,
-                'max_envios' => 0,
+                'max_envios' => 1,
                 'max_numeros' => 1,
                 'incluye_agente_ia' => false,
                 'incluye' => self::incluye(false),
+                'modulos' => ModulosPlan::deClave('gratis'),
             ];
         }
 
@@ -188,7 +213,8 @@ class CupoPlan
             'max_envios' => (int) $plan->max_envios,
             'max_numeros' => (int) $plan->max_numeros,
             'incluye_agente_ia' => $ia,
-            'incluye' => self::incluye($ia),
+            'incluye' => self::lineas($plan->incluye ?? null, $ia),
+            'modulos' => ModulosPlan::deClave((string) $plan->clave),
         ];
     }
 
@@ -196,16 +222,46 @@ class CupoPlan
     public static function incluye(bool $ia): array
     {
         $lista = [
-            'Mi Catálogo: tienda web, banners, carrito y QR',
-            'WhatsApp en una sola bandeja',
-            'Equipo, chats y clientes',
-            'Flujos automáticos',
+            'Tienda con banners, carrito y QR',
+            'Todo el equipo en la misma bandeja de WhatsApp',
+            'Citas y recordatorios para no perder clientes',
+            'Flujos que responden cuando tú no estás',
+            'Clientes ordenados, sin chats perdidos',
         ];
         if ($ia) {
             $lista[] = 'Asistente IA';
         }
 
         return $lista;
+    }
+
+    /**
+     * Lo que escribió el dueño, una línea por cosa. Si está vacío, la lista de siempre.
+     *
+     * @return list<string>
+     */
+    public static function lineas(mixed $texto, bool $ia): array
+    {
+        $guardado = self::texto($texto);
+        if ($guardado === '') {
+            return self::incluye($ia);
+        }
+
+        return explode("\n", $guardado);
+    }
+
+    public static function texto(mixed $valor): string
+    {
+        $lineas = is_array($valor) ? $valor : (preg_split('/\r\n|\r|\n/', (string) $valor) ?: []);
+        $limpias = [];
+        foreach ($lineas as $linea) {
+            $linea = trim((string) $linea);
+            if ($linea !== '') {
+                $limpias[] = $linea;
+            }
+        }
+
+        return implode("\n", $limpias);
     }
 
     /** @return array<string, int> */

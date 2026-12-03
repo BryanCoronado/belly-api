@@ -219,6 +219,14 @@ class RecordatorioUseCase
 
         $hechos = 0;
         foreach ($filas as $fila) {
+            if (! \Belly\Services\ModulosPlan::permite((int) $fila['id_empresa'], 'recordatorios')) {
+                $this->db->table('recordatorio')->where('id', (int) $fila['id'])->where('estado', 'programado')->update([
+                    'estado' => 'cancelado',
+                    'detalle' => 'Tu plan no incluye los recordatorios.',
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                continue;
+            }
             $ok = ContextoEmpresa::ejecutarComo(
                 (int) $fila['id_empresa'],
                 fn (): int => $this->lanzar((int) $fila['id'])

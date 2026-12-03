@@ -332,6 +332,10 @@ class EnvioMasivoUseCase
             if ($hechos >= $lote) {
                 break;
             }
+            if (! \Belly\Services\ModulosPlan::permite((int) $envio['id_empresa'], 'envios')) {
+                $this->cerrarPorPlan((int) $envio['id']);
+                continue;
+            }
             $hechos += ContextoEmpresa::ejecutarComo(
                 (int) $envio['id_empresa'],
                 fn () => $this->procesarEnvio($envio, $lote - $hechos)
@@ -339,6 +343,18 @@ class EnvioMasivoUseCase
         }
 
         return $hechos;
+    }
+
+    /** Una campaña que ya estaba saliendo se detiene si el plan ya no incluye envíos. */
+    private function cerrarPorPlan(int $idEnvio): void
+    {
+        $ahora = date('Y-m-d H:i:s');
+        $this->db->table('envio_masivo_destinatario')
+            ->where('id_envio', $idEnvio)->where('estado', 'pendiente')
+            ->update(['estado' => 'omitido', 'detalle' => 'Tu plan no incluye los envíos masivos.', 'updated_at' => $ahora]);
+        $this->db->table('envio_masivo')
+            ->where('id', $idEnvio)->where('estado', 'enviando')
+            ->update(['estado' => 'cancelado', 'terminado_at' => $ahora, 'updated_at' => $ahora]);
     }
 
     /** @param array<string, mixed> $envio */

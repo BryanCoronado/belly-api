@@ -32,6 +32,7 @@ class PerfilUseCase
                 'modo_ahorro' => empresa()->modoAhorro((int) $usuario->id_empresa),
             ],
             'operador' => Autorizacion::esOperadorPlataforma(),
+            'cuenta' => (new \Belly\Services\EstadoCuenta())->deEmpresa((int) $usuario->id_empresa),
             'destinos_aviso' => Autorizacion::esAdministradorEmpresa()
                 ? $this->destinosAviso((int) $usuario->id_empresa)
                 : [],

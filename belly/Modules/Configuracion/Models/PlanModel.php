@@ -27,6 +27,7 @@ class PlanModel extends Model
         'max_envios',
         'max_numeros',
         'incluye_agente_ia',
+        'incluye',
         'activo',
         'orden',
     ];

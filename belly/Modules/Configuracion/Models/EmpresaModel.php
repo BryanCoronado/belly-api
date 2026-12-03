@@ -20,6 +20,8 @@ class EmpresaModel extends Model
         'slug',
         'plan',
         'id_plan',
+        'prueba_hasta',
+        'codigo_pais',
         'estado',
         'modo_ahorro',
         'app_asesor_activa',

@@ -27,6 +27,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
         $routes->put('app-asesor/usuarios/(:num)/acceso', 'EmpresaControllerApi::guardarAccesoAppAsesor/$1', ['as' => 'apiv1_empresa_app_asesor_acceso']);
         $routes->post('app-asesor/apk', 'EmpresaControllerApi::subirApkAsesor', ['as' => 'apiv1_empresa_app_asesor_apk']);
         $routes->get('pagos', 'PagoControllerApi::mios', ['as' => 'apiv1_empresa_pagos']);
+        $routes->put('adicionales/(:num)', 'AdicionalControllerApi::contratar/$1', ['as' => 'apiv1_empresa_adicional']);
     });
 });
 
@@ -64,6 +65,10 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
         $routes->post('planes', 'PlanControllerApi::crear', ['as' => 'apiv1_planes_crear']);
         $routes->put('planes/(:num)', 'PlanControllerApi::actualizar/$1', ['as' => 'apiv1_planes_actualizar']);
         $routes->delete('planes/(:num)', 'PlanControllerApi::eliminar/$1', ['as' => 'apiv1_planes_eliminar']);
+        $routes->get('adicionales', 'AdicionalControllerApi::listar', ['as' => 'apiv1_adicionales']);
+        $routes->post('adicionales', 'AdicionalControllerApi::crear', ['as' => 'apiv1_adicionales_crear']);
+        $routes->put('adicionales/(:num)', 'AdicionalControllerApi::actualizar/$1', ['as' => 'apiv1_adicionales_actualizar']);
+        $routes->delete('adicionales/(:num)', 'AdicionalControllerApi::eliminar/$1', ['as' => 'apiv1_adicionales_eliminar']);
         $routes->get('pagos', 'PagoControllerApi::listar', ['as' => 'apiv1_pagos']);
         $routes->post('pagos', 'PagoControllerApi::crear', ['as' => 'apiv1_pagos_crear']);
         $routes->put('pagos/(:num)', 'PagoControllerApi::marcar/$1', ['as' => 'apiv1_pagos_marcar']);

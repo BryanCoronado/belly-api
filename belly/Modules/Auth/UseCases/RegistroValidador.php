@@ -77,6 +77,11 @@ class RegistroValidador
             throw new \RuntimeException('El WhatsApp es obligatorio y tiene que ser un número real.');
         }
 
+        $plan = strtolower(trim((string) ($datos['plan'] ?? '')));
+        if ($plan === '' || ! preg_match('/^[a-z0-9-]{2,40}$/', $plan)) {
+            throw new \RuntimeException('Elige un plan para empezar.');
+        }
+
         $this->exigirCupo();
 
         return [
@@ -88,6 +93,7 @@ class RegistroValidador
             'celular' => $celular,
             'codigo_pais' => preg_replace('/\D/', '', (string) ($datos['codigo_pais'] ?? '')) ?? '',
             'modo' => $internacional ? 'internacional' : 'peru',
+            'plan' => $plan,
             'identidad' => $identidad,
             'nro_documento' => is_array($identidad) ? (string) $identidad['numero'] : null,
             'id_tipo_documento' => is_array($identidad) && ($identidad['tipo'] ?? '') === 'dni' ? 1 : null,

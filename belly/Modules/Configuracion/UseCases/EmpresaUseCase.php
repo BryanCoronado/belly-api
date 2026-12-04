@@ -129,10 +129,10 @@ class EmpresaUseCase
     /** @param array<string, mixed> $datos */
     public function registrar(array $datos): array
     {
-        $inicial = $this->planInicial();
-        $datos['plan'] = $inicial['clave'];
-        $datos['id_plan'] = $inicial['id'];
-        $datos['prueba_hasta'] = \Belly\Services\EstadoCuenta::finPrueba();
+        $elegido = $this->exigirPlanActivo($datos);
+        $datos['plan'] = $elegido['clave'];
+        $datos['id_plan'] = $elegido['id'];
+        $datos['prueba_hasta'] = \Belly\Services\EstadoCuenta::finPrueba($elegido['clave']);
 
         return $this->guardarEmpresa($datos);
     }
@@ -276,6 +276,35 @@ class EmpresaUseCase
             'cuenta' => (new \Belly\Services\EstadoCuenta())->deEmpresa((int) $empresa->id),
             'modo_ahorro' => $this->estaEnAhorro($empresa),
         ];
+    }
+
+    /**
+     * Plan visible que eligió al registrarse. No cae al plan por defecto.
+     *
+     * @param array<string, mixed> $datos
+     * @return array{clave: string, id: int}
+     */
+    private function exigirPlanActivo(array $datos): array
+    {
+        $clave = strtolower(trim((string) ($datos['plan'] ?? '')));
+        if ($clave === '' || ! preg_match('/^[a-z0-9-]{2,40}$/', $clave)) {
+            throw new \Exception('Elige un plan para empezar.');
+        }
+        if (! db_connect()->tableExists('plan')) {
+            throw new \Exception('Aún no hay planes para registrarse.');
+        }
+
+        $fila = db_connect()->table('plan')
+            ->select('id, clave, activo')
+            ->where('clave', $clave)
+            ->where('deleted_at', null)
+            ->get()
+            ->getRowArray();
+        if ($fila === null || (int) $fila['activo'] !== 1) {
+            throw new \Exception('Ese plan no está disponible.');
+        }
+
+        return ['clave' => (string) $fila['clave'], 'id' => (int) $fila['id']];
     }
 
     /**

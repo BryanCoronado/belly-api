@@ -14,6 +14,20 @@ class AuthController extends BaseController
 {
     use ResponseTrait;
 
+    public function planesRegistro()
+    {
+        try {
+            $codigo = preg_replace('/\D/', '', (string) ($this->request->getGet('codigo_pais') ?? '')) ?? '';
+
+            return $this->respond([
+                'success' => true,
+                'data' => (new \Belly\Configuracion\UseCases\PlanUseCase())->catalogoRegistro($codigo !== '' ? $codigo : null),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->fail($e->getMessage(), 400);
+        }
+    }
+
     public function consultarDocumento()
     {
         $datos = $this->request->getJSON(true);
@@ -83,6 +97,7 @@ class AuthController extends BaseController
             $creada = empresa()->registrar([
                 'nombre' => $limpios['nombre'],
                 'slug' => '',
+                'plan' => $limpios['plan'],
                 'codigo_pais' => $limpios['codigo_pais'],
                 'identidad' => $identidad,
                 'admin' => $admin,

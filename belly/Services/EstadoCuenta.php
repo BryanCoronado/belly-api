@@ -15,9 +15,9 @@ class EstadoCuenta
     /** Días que tiene una empresa para pagar el mes antes de quedar vencida. */
     public const DIAS_PARA_PAGAR = 3;
 
-    public static function finPrueba(): string
+    public static function finPrueba(?string $clavePlan = null): string
     {
-        $dias = self::diasConfigurados();
+        $dias = self::diasConfigurados($clavePlan);
         if ($dias <= 0) {
             return date('Y-m-d H:i:s');
         }
@@ -25,19 +25,19 @@ class EstadoCuenta
         return date('Y-m-d H:i:s', strtotime('+' . $dias . ' days'));
     }
 
-    /** Los días los pone el dueño en el plan de prueba. Si no hay columna, siguen siendo 6. */
-    public static function diasConfigurados(): int
+    /** Los días los pone el dueño en el plan elegido al registrarse. Si no hay columna, siguen siendo 6. */
+    public static function diasConfigurados(?string $clavePlan = null): int
     {
         if (! db_connect()->fieldExists('dias_prueba', 'plan')) {
             return self::DIAS_PRUEBA;
         }
 
-        $fila = db_connect()->table('plan')
+        $consulta = db_connect()->table('plan')
             ->select('dias_prueba')
-            ->where('clave', 'base')
-            ->where('deleted_at', null)
-            ->get()
-            ->getRowArray();
+            ->where('deleted_at', null);
+        $clave = trim((string) $clavePlan);
+        $consulta->where('clave', $clave !== '' ? $clave : 'base');
+        $fila = $consulta->get()->getRowArray();
 
         return $fila === null ? self::DIAS_PRUEBA : max(0, (int) $fila['dias_prueba']);
     }

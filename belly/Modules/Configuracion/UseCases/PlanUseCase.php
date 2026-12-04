@@ -33,6 +33,20 @@ class PlanUseCase
         return array_map(fn (PlanEntity $plan) => $this->presentar($plan), $filas);
     }
 
+    /** Planes que se pueden elegir al crear la cuenta, con el precio del país. */
+    public function catalogoRegistro(?string $codigoPais = null): array
+    {
+        $filas = (new PlanModel())->where('activo', 1)->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
+        $cambio = new \Belly\Services\CambioMoneda();
+        $codigo = trim((string) $codigoPais);
+
+        return array_map(function (PlanEntity $plan) use ($cambio, $codigo): array {
+            $fila = $this->presentar($plan);
+
+            return $codigo === '' ? $fila : $cambio->aplicarCodigoPais($fila, $codigo);
+        }, $filas);
+    }
+
     /** @param array<string, mixed> $datos */
     public function guardar(array $datos, ?int $id = null): array
     {

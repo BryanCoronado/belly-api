@@ -76,6 +76,18 @@ class CupoPlan
         $numeros = $db->tableExists('app')
             ? (int) $db->table('app')->where('id_empresa', $idEmpresa)->where('deleted_at', null)->where('phone_number_id !=', '')->countAllResults()
             : 0;
+        $plantillas = $db->tableExists('plantilla_meta')
+            ? (int) $db->table('plantilla_meta')->where('id_empresa', $idEmpresa)->where('deleted_at', null)->countAllResults()
+            : 0;
+        $productos = $db->tableExists('producto')
+            ? (int) $db->table('producto')->where('id_empresa', $idEmpresa)->where('deleted_at', null)->countAllResults()
+            : 0;
+        $familias = $db->tableExists('familia_producto')
+            ? (int) $db->table('familia_producto')->where('id_empresa', $idEmpresa)->where('deleted_at', null)->countAllResults()
+            : 0;
+        $respuestas = $db->tableExists('plantilla_rapida')
+            ? (int) $db->table('plantilla_rapida')->where('id_empresa', $idEmpresa)->where('deleted_at', null)->countAllResults()
+            : 0;
 
         return [
             'conversaciones' => $conversaciones,
@@ -84,6 +96,10 @@ class CupoPlan
             'flujos' => $flujos,
             'envios' => $envios,
             'numeros' => $numeros,
+            'plantillas' => $plantillas,
+            'productos' => $productos,
+            'familias' => $familias,
+            'respuestas' => $respuestas,
         ];
     }
 
@@ -94,7 +110,7 @@ class CupoPlan
 
     public function exigirEquipo(?int $idEmpresa = null): void
     {
-        $this->exigirTope($idEmpresa, 'equipos', 'max_equipos', 'Este plan no admite más equipos.');
+        $this->exigirTope($idEmpresa, 'equipos', 'max_equipos', 'Este plan no admite más grupos.');
     }
 
     public function exigirMiembrosEquipo(int $cantidad, ?int $idEmpresa = null): void
@@ -102,7 +118,7 @@ class CupoPlan
         $plan = $this->deEmpresa($idEmpresa);
         $tope = (int) $plan['max_personas_equipo'];
         if ($tope > 0 && $cantidad > $tope) {
-            throw new \DomainException('Este plan admite hasta ' . $tope . ' personas por equipo.');
+            throw new \DomainException('Este plan admite hasta ' . $tope . ' personas en cada grupo.');
         }
     }
 
@@ -120,7 +136,27 @@ class CupoPlan
     {
         $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
         ModulosPlan::exigir($id, 'envios');
-        $this->exigirTope($id, 'envios', 'max_envios', 'Este plan no admite más envíos este mes.');
+        $this->exigirTope($id, 'envios', 'max_envios', 'Este plan no admite más campañas de envío masivo este mes.');
+    }
+
+    public function exigirPlantillas(?int $idEmpresa = null): void
+    {
+        $this->exigirTope($idEmpresa, 'plantillas', 'max_plantillas', 'Este plan no admite más plantillas de Meta.');
+    }
+
+    public function exigirProductos(?int $idEmpresa = null): void
+    {
+        $this->exigirTope($idEmpresa, 'productos', 'max_productos', 'Este plan no admite más productos.');
+    }
+
+    public function exigirFamilias(?int $idEmpresa = null): void
+    {
+        $this->exigirTope($idEmpresa, 'familias', 'max_familias', 'Este plan no admite más familias de productos.');
+    }
+
+    public function exigirRespuestas(?int $idEmpresa = null): void
+    {
+        $this->exigirTope($idEmpresa, 'respuestas', 'max_respuestas', 'Este plan no admite más respuestas rápidas.');
     }
 
     public function exigirNumero(?int $idEmpresa = null): void
@@ -190,6 +226,11 @@ class CupoPlan
                 'max_flujos' => 1,
                 'max_envios' => 1,
                 'max_numeros' => 1,
+                'max_plantillas' => 0,
+                'max_productos' => 0,
+                'max_familias' => 0,
+                'max_respuestas' => 0,
+                'dias_prueba' => 6,
                 'incluye_agente_ia' => false,
                 'incluye' => self::incluye(false),
                 'modulos' => ModulosPlan::deClave('gratis'),
@@ -212,6 +253,11 @@ class CupoPlan
             'max_flujos' => (int) $plan->max_flujos,
             'max_envios' => (int) $plan->max_envios,
             'max_numeros' => (int) $plan->max_numeros,
+            'max_plantillas' => (int) ($plan->max_plantillas ?? 0),
+            'max_productos' => (int) ($plan->max_productos ?? 0),
+            'max_familias' => (int) ($plan->max_familias ?? 0),
+            'max_respuestas' => (int) ($plan->max_respuestas ?? 0),
+            'dias_prueba' => (int) ($plan->dias_prueba ?? 6),
             'incluye_agente_ia' => $ia,
             'incluye' => self::lineas($plan->incluye ?? null, $ia),
             'modulos' => ModulosPlan::deClave((string) $plan->clave),
@@ -274,6 +320,10 @@ class CupoPlan
             'flujos' => 0,
             'envios' => 0,
             'numeros' => 0,
+            'plantillas' => 0,
+            'productos' => 0,
+            'familias' => 0,
+            'respuestas' => 0,
         ];
     }
 }

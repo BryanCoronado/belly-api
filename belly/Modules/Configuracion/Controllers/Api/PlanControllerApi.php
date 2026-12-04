@@ -7,6 +7,21 @@ use Belly\Configuracion\UseCases\PlanUseCase;
 
 class PlanControllerApi extends BaseController
 {
+    public function vistaMonedas()
+    {
+        try {
+            $monto = (float) ($this->request->getGet('monto') ?? 0);
+            $moneda = (string) ($this->request->getGet('moneda') ?? 'PEN');
+
+            return $this->response->setJSON([
+                'success' => true,
+                'data' => (new PlanUseCase())->vistaMonedas($monto, $moneda),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->error($e);
+        }
+    }
+
     public function listar()
     {
         try {

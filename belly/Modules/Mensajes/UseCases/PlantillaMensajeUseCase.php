@@ -319,6 +319,8 @@ class PlantillaMensajeUseCase {
     public function crearPlantilla($id_app, $datos)
     {
         try {
+            cupo()->exigirPlantillas();
+
             if (empty($datos['name'])) {
                 throw new \Exception("El campo 'name' es obligatorio");
             }

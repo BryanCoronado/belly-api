@@ -61,6 +61,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
         $routes->put('empresas/(:num)/estado', 'EmpresaControllerApi::cambiarEstado/$1', ['as' => 'apiv1_empresas_estado']);
         $routes->put('empresas/(:num)/plan', 'PlanControllerApi::asignar/$1', ['as' => 'apiv1_empresas_plan']);
         $routes->post('empresas', 'EmpresaControllerApi::crear', ['as' => 'apiv1_empresas_crear']);
+        $routes->get('planes/vista', 'PlanControllerApi::vistaMonedas', ['as' => 'apiv1_planes_vista']);
         $routes->get('planes', 'PlanControllerApi::listar', ['as' => 'apiv1_planes']);
         $routes->post('planes', 'PlanControllerApi::crear', ['as' => 'apiv1_planes_crear']);
         $routes->put('planes/(:num)', 'PlanControllerApi::actualizar/$1', ['as' => 'apiv1_planes_actualizar']);

@@ -76,6 +76,7 @@ class ProductoUseCase
     /** @param array<string, mixed> $datos @return array<string, mixed> */
     public function crear(array $datos): array
     {
+        cupo()->exigirProductos();
         $fila = $this->normalizar($datos + ['tipo' => $datos['tipo'] ?? 'producto']) + [
             'id_empresa' => $this->idEmpresa(),
             'activo' => array_key_exists('activo', $datos) ? ($datos['activo'] ? 1 : 0) : 1,

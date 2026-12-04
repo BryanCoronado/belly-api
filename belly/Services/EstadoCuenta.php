@@ -17,7 +17,29 @@ class EstadoCuenta
 
     public static function finPrueba(): string
     {
-        return date('Y-m-d H:i:s', strtotime('+' . self::DIAS_PRUEBA . ' days'));
+        $dias = self::diasConfigurados();
+        if ($dias <= 0) {
+            return date('Y-m-d H:i:s');
+        }
+
+        return date('Y-m-d H:i:s', strtotime('+' . $dias . ' days'));
+    }
+
+    /** Los días los pone el dueño en el plan de prueba. Si no hay columna, siguen siendo 6. */
+    public static function diasConfigurados(): int
+    {
+        if (! db_connect()->fieldExists('dias_prueba', 'plan')) {
+            return self::DIAS_PRUEBA;
+        }
+
+        $fila = db_connect()->table('plan')
+            ->select('dias_prueba')
+            ->where('clave', 'base')
+            ->where('deleted_at', null)
+            ->get()
+            ->getRowArray();
+
+        return $fila === null ? self::DIAS_PRUEBA : max(0, (int) $fila['dias_prueba']);
     }
 
     public static function olvidar(int $idEmpresa): void

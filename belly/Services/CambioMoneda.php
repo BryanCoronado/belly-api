@@ -118,6 +118,38 @@ class CambioMoneda
         return $plan;
     }
 
+    /**
+     * El mismo precio en los países que más se registran, para que el dueño lo vea antes de guardar.
+     *
+     * @return list<array{codigo: string, pais: string, moneda: string, monto: float|null}>
+     */
+    public function vistas(float $monto, string $origen): array
+    {
+        $paises = [
+            '51' => 'Perú',
+            '52' => 'México',
+            '57' => 'Colombia',
+            '56' => 'Chile',
+            '54' => 'Argentina',
+            '55' => 'Brasil',
+            '593' => 'Ecuador',
+            '1' => 'Estados Unidos',
+            '34' => 'España',
+        ];
+        $salida = [];
+        foreach ($paises as $codigo => $nombre) {
+            $moneda = self::MONEDA[$codigo];
+            $salida[] = [
+                'codigo' => $codigo,
+                'pais' => $nombre,
+                'moneda' => $moneda,
+                'monto' => $this->convertir($monto, $origen, $moneda),
+            ];
+        }
+
+        return $salida;
+    }
+
     public function convertir(float $monto, string $desde, string $hacia): ?float
     {
         $desde = $this->codigoMoneda($desde);

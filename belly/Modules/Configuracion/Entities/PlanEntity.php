@@ -18,6 +18,11 @@ class PlanEntity extends Entity
         'max_envios' => 'int',
         'max_numeros' => 'int',
         'incluye_agente_ia' => 'int',
+        'dias_prueba' => 'int',
+        'max_plantillas' => 'int',
+        'max_productos' => 'int',
+        'max_familias' => 'int',
+        'max_respuestas' => 'int',
         'activo' => 'int',
         'orden' => 'int',
     ];

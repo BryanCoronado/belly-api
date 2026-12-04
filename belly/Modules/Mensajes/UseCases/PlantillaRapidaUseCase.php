@@ -94,6 +94,8 @@ class PlantillaRapidaUseCase
 
     {
 
+        cupo()->exigirRespuestas();
+
         $nombre = trim((string) ($datos['nombre'] ?? ''));
 
         $contenido = trim((string) ($datos['contenido'] ?? ''));

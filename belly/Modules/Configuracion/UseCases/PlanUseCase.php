@@ -68,6 +68,13 @@ class PlanUseCase
         $plan->max_envios = max(0, (int) ($datos['max_envios'] ?? 0));
         $plan->max_numeros = max(0, (int) ($datos['max_numeros'] ?? 1));
         $plan->incluye_agente_ia = filter_var($datos['incluye_agente_ia'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+        if (db_connect()->fieldExists('dias_prueba', 'plan')) {
+            $plan->dias_prueba = max(0, (int) ($datos['dias_prueba'] ?? 6));
+            $plan->max_plantillas = max(0, (int) ($datos['max_plantillas'] ?? 0));
+            $plan->max_productos = max(0, (int) ($datos['max_productos'] ?? 0));
+            $plan->max_familias = max(0, (int) ($datos['max_familias'] ?? 0));
+            $plan->max_respuestas = max(0, (int) ($datos['max_respuestas'] ?? 0));
+        }
         if (array_key_exists('incluye', $datos) && db_connect()->fieldExists('incluye', 'plan')) {
             $plan->incluye = \Belly\Services\CupoPlan::texto($datos['incluye']);
         }
@@ -79,6 +86,14 @@ class PlanUseCase
         }
 
         return $this->presentar($modelo->find((int) ($id ?: $modelo->insertID)));
+    }
+
+    /** @return list<array{codigo: string, pais: string, moneda: string, monto: float|null}> */
+    public function vistaMonedas(float $monto, string $moneda): array
+    {
+        $this->exigir();
+
+        return (new \Belly\Services\CambioMoneda())->vistas($monto, $moneda);
     }
 
     public function eliminar(int $id): void
@@ -140,6 +155,11 @@ class PlanUseCase
             'max_flujos' => (int) $plan->max_flujos,
             'max_envios' => (int) $plan->max_envios,
             'max_numeros' => (int) $plan->max_numeros,
+            'max_plantillas' => (int) ($plan->max_plantillas ?? 0),
+            'max_productos' => (int) ($plan->max_productos ?? 0),
+            'max_familias' => (int) ($plan->max_familias ?? 0),
+            'max_respuestas' => (int) ($plan->max_respuestas ?? 0),
+            'dias_prueba' => (int) ($plan->dias_prueba ?? 6),
             'incluye_agente_ia' => (int) $plan->incluye_agente_ia === 1,
             'incluye' => \Belly\Services\CupoPlan::lineas($plan->incluye ?? null, (int) $plan->incluye_agente_ia === 1),
             'activo' => (int) $plan->activo === 1,

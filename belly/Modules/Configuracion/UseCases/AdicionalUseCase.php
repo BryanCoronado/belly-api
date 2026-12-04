@@ -16,6 +16,11 @@ class AdicionalUseCase
         'max_flujos',
         'max_equipos',
         'max_envios',
+        'max_personas_equipo',
+        'max_plantillas',
+        'max_respuestas',
+        'max_productos',
+        'max_familias',
         'incluye_agente_ia',
     ];
 

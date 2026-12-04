@@ -220,6 +220,10 @@ class WebhookUseCase
 
         $texto = trim((string) ($mensajeData['mensaje'] ?? ''));
         $this->registrarPedidoCatalogoSiCorresponde($idEmpresa, $idCliente, $idConversacion, $texto);
+        // Cuenta suspendida: el mensaje queda guardado para cuando pague, pero ni la IA ni el bot contestan.
+        if ((new \Belly\Services\EstadoCuenta())->bloqueada($idEmpresa)) {
+            return;
+        }
         // Si el reparto eligió «Usar respuestas automáticas», el bot tiene prioridad sobre la IA.
         if (! $forzarFlujo && $this->responderConAsistente($idEmpresa, $idConversacion, $texto, $agenteInicial)) {
             return;

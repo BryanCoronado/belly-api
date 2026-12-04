@@ -174,8 +174,9 @@ class EmpresaUseCase
             $empresa->slug = $slug;
             $empresa->plan = $plan;
             $empresa->id_plan = $idPlan;
-            if (! empty($datos['prueba_hasta']) && $db->fieldExists('prueba_hasta', 'empresa')) {
-                $empresa->prueba_hasta = $datos['prueba_hasta'];
+            $finPrueba = ! empty($datos['prueba_hasta']) ? (string) $datos['prueba_hasta'] : \Belly\Services\EstadoCuenta::finPrueba($plan);
+            if ($db->fieldExists('prueba_hasta', 'empresa')) {
+                $empresa->prueba_hasta = $finPrueba;
             }
             $empresa->estado = 1;
             $codigoPais = preg_replace('/\D/', '', (string) ($datos['codigo_pais'] ?? '')) ?? '';
@@ -195,6 +196,7 @@ class EmpresaUseCase
             helper('vip2system');
             $roles = acceso()->crearRolesIniciales($idEmpresa);
             acceso()->asignarUsuarioARol((int) $administrador['id_usuario'], $roles['admin'], $idEmpresa);
+            (new SuscripcionUseCase())->iniciar($idEmpresa, $idPlan ?: null, $finPrueba);
 
             $db->transComplete();
             if ($db->transStatus() === false) {

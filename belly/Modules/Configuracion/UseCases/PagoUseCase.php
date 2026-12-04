@@ -22,6 +22,7 @@ class PagoUseCase
         helper('vip2system');
         $id = (int) (id_empresa_sesion() ?? 0);
 
+        $estadoCuenta = (new EstadoCuenta())->deEmpresa($id);
         $resumen = cupo()->resumen($id);
         $base = cupo()->planBase($id);
         $cambio = new \Belly\Services\CambioMoneda();
@@ -46,7 +47,7 @@ class PagoUseCase
                 'moneda_local' => $totalLocal === null ? null : $monedaLocal,
             ],
             'pagos' => array_map(static fn (array $fila): array => $cambio->aplicarPago($fila, $id), $this->filas($id)),
-            'estado_cuenta' => (new EstadoCuenta())->deEmpresa($id),
+            'estado_cuenta' => $estadoCuenta,
         ];
     }
 
@@ -85,12 +86,18 @@ class PagoUseCase
         ];
         $cambios['pagado_at'] = $estado === 'pagado' ? date('Y-m-d H:i:s') : null;
         db_connect()->table('pago')->where('id', $id)->update($cambios);
-        if ($estado === 'pagado') {
-            EstadoCuenta::cerrarPrueba((int) $fila['id_empresa']);
+
+        $suscripcion = new SuscripcionUseCase();
+        if ($estado === 'pagado' && $fila['estado'] !== 'pagado') {
+            $suscripcion->aplicarPago($id);
+        } elseif ($fila['estado'] === 'pagado' && $estado !== 'pagado') {
+            $suscripcion->revertirPago($id);
         }
         EstadoCuenta::olvidar((int) $fila['id_empresa']);
 
-        return $this->presentar(array_merge($fila, $cambios), $this->nombres());
+        $actual = db_connect()->table('pago')->where('id', $id)->get()->getRowArray() ?? array_merge($fila, $cambios);
+
+        return $this->presentar($actual, $this->nombres());
     }
 
     /** @param array<string, mixed> $plan */
@@ -100,8 +107,8 @@ class PagoUseCase
     }
 
     /**
-     * Cargo del mes = plan + adicionales. Si ya hay uno pendiente, se corrige el monto;
-     * uno ya pagado no se toca.
+     * Cambió el plan o los adicionales: el cobro que aún no se paga toma el precio nuevo.
+     * Los cobros nuevos los abre la suscripción cuando termina la prueba o el periodo.
      *
      * @param array<string, mixed>|null $plan
      */
@@ -111,68 +118,7 @@ class PagoUseCase
             return;
         }
 
-        if (EstadoCuenta::pruebaVigente($idEmpresa) !== null) {
-            return;
-        }
-        EstadoCuenta::olvidar($idEmpresa);
-
-        $plan ??= cupo()->planBase($idEmpresa);
-        $moneda = (string) ($plan['moneda'] ?? 'PEN');
-        $monto = round((float) ($plan['precio_mensual'] ?? 0) + (new AdicionalUseCase())->montoMensual($idEmpresa, $moneda), 2);
-
-        $periodo = date('Y-m');
-        $filas = db_connect()->table('pago')
-            ->where('id_empresa', $idEmpresa)
-            ->where('periodo', $periodo)
-            ->whereIn('estado', ['pendiente', 'pagado'])
-            ->get()
-            ->getResultArray();
-        foreach ($filas as $fila) {
-            if ($fila['estado'] === 'pagado') {
-                return;
-            }
-        }
-
-        $pendiente = $filas[0] ?? null;
-        if ($pendiente !== null) {
-            db_connect()->table('pago')->where('id', $pendiente['id'])->update($monto > 0 ? [
-                'id_plan' => (int) ($plan['id'] ?? 0) ?: null,
-                'monto' => $monto,
-                'moneda' => $moneda,
-                'updated_at' => date('Y-m-d H:i:s'),
-            ] : [
-                'estado' => 'anulado',
-                'updated_at' => date('Y-m-d H:i:s'),
-            ]);
-
-            return;
-        }
-        if ($monto <= 0) {
-            return;
-        }
-
-        $this->insertar($idEmpresa, [
-            'id_plan' => (int) ($plan['id'] ?? 0),
-            'periodo' => $periodo,
-            'monto' => $monto,
-            'moneda' => $moneda,
-            'estado' => 'pendiente',
-            'vencimiento' => $this->vencimientoCargo($idEmpresa),
-        ]);
-    }
-
-    /** Recién terminada la prueba se paga ese mismo día; los meses siguientes hay unos días de margen. */
-    private function vencimientoCargo(int $idEmpresa): string
-    {
-        $fila = db_connect()->fieldExists('prueba_hasta', 'empresa')
-            ? db_connect()->table('empresa')->select('prueba_hasta')->where('id', $idEmpresa)->get()->getRowArray()
-            : null;
-        $finPrueba = (string) ($fila['prueba_hasta'] ?? '');
-        if ($finPrueba !== '' && date('Y-m', strtotime($finPrueba)) === date('Y-m')) {
-            return date('Y-m-d', strtotime($finPrueba));
-        }
-
-        return date('Y-m-d', strtotime('+' . EstadoCuenta::DIAS_PARA_PAGAR . ' days'));
+        (new SuscripcionUseCase())->actualizarCobro($idEmpresa, $plan);
     }
 
     /**
@@ -195,17 +141,19 @@ class PagoUseCase
             'monto' => $monto,
             'moneda' => strtoupper(substr((string) ($datos['moneda'] ?? 'PEN'), 0, 3)),
             'estado' => in_array($datos['estado'] ?? '', ['pendiente', 'pagado'], true) ? $datos['estado'] : 'pendiente',
+            'tipo' => 'manual',
+            'origen' => 'manual',
             'metodo' => trim((string) ($datos['metodo'] ?? '')) ?: null,
             'referencia' => trim((string) ($datos['referencia'] ?? '')) ?: null,
             'nota' => trim((string) ($datos['nota'] ?? '')) ?: null,
-            'vencimiento' => $datos['vencimiento'] ?? date('Y-m-t'),
+            'vencimiento' => $datos['vencimiento'] ?? date('Y-m-d', strtotime('+' . config(\Belly\Config\Plataforma::class)->diasGracia() . ' days')),
             'pagado_at' => ($datos['estado'] ?? '') === 'pagado' ? date('Y-m-d H:i:s') : null,
         ]);
 
-        $fila = db_connect()->table('pago')->where('id', $id)->get()->getRowArray() ?? [];
-        if (($fila['estado'] ?? '') === 'pagado') {
-            EstadoCuenta::cerrarPrueba($idEmpresa);
+        if (($datos['estado'] ?? '') === 'pagado') {
+            (new SuscripcionUseCase())->aplicarPago($id);
         }
+        $fila = db_connect()->table('pago')->where('id', $id)->get()->getRowArray() ?? [];
         EstadoCuenta::olvidar($idEmpresa);
 
         return $this->presentar($fila, $this->nombres());
@@ -221,6 +169,8 @@ class PagoUseCase
             'monto' => $datos['monto'],
             'moneda' => $datos['moneda'] ?? 'PEN',
             'estado' => $datos['estado'] ?? 'pendiente',
+            'tipo' => $datos['tipo'] ?? null,
+            'origen' => $datos['origen'] ?? 'manual',
             'metodo' => $datos['metodo'] ?? null,
             'referencia' => $datos['referencia'] ?? null,
             'nota' => $datos['nota'] ?? null,
@@ -239,7 +189,7 @@ class PagoUseCase
             return [];
         }
 
-        $q = db_connect()->table('pago')->orderBy('periodo', 'DESC')->orderBy('id', 'DESC');
+        $q = db_connect()->table('pago')->orderBy('id', 'DESC');
         if ($idEmpresa) {
             $q->where('id_empresa', $idEmpresa);
         }
@@ -267,6 +217,10 @@ class PagoUseCase
             'empresa' => $nombres[$idEmpresa] ?? '',
             'id_plan' => (int) ($fila['id_plan'] ?? 0) ?: null,
             'periodo' => (string) ($fila['periodo'] ?? ''),
+            'periodo_inicio' => $fila['periodo_inicio'] ?? null,
+            'periodo_fin' => $fila['periodo_fin'] ?? null,
+            'tipo' => $fila['tipo'] ?? null,
+            'origen' => $fila['origen'] ?? null,
             'monto' => (float) ($fila['monto'] ?? 0),
             'moneda' => (string) ($fila['moneda'] ?? 'PEN'),
             'estado' => (string) ($fila['estado'] ?? 'pendiente'),

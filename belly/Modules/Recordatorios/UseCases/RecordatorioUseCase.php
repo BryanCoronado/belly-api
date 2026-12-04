@@ -208,14 +208,19 @@ class RecordatorioUseCase
     /** Lo llama el socket: lanza los recordatorios cuya hora ya pasó. */
     public function procesarPendientes(int $limite = 20): int
     {
-        $filas = $this->db->table('recordatorio')
+        $consulta = $this->db->table('recordatorio')
             ->select('id, id_empresa')
             ->where('estado', 'programado')
             ->where('deleted_at', null)
             ->where('programado_at <=', date('Y-m-d H:i:s'))
             ->orderBy('programado_at', 'ASC')
-            ->limit($limite)
-            ->get()->getResultArray();
+            ->limit($limite);
+        // Cuenta suspendida: el recordatorio espera y sale cuando la empresa paga.
+        $bloqueadas = \Belly\Configuracion\UseCases\SuscripcionUseCase::idsBloqueadas();
+        if ($bloqueadas !== []) {
+            $consulta->whereNotIn('id_empresa', $bloqueadas);
+        }
+        $filas = $consulta->get()->getResultArray();
 
         $hechos = 0;
         foreach ($filas as $fila) {

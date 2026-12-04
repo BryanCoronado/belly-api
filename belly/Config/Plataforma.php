@@ -9,9 +9,13 @@ use CodeIgniter\Config\BaseConfig;
  *   plataforma.idEmpresaOperadora = 4
  *   plataforma.urlPublicaApi = https://api.tudominio.com
  *   plataforma.urlPublicaTienda = https://app.tudominio.com
+ *   plataforma.diasGracia = 3
  */
 class Plataforma extends BaseConfig
 {
+    /** Días que tiene una empresa para pagar un cobro antes de que se suspenda la cuenta. */
+    public const DIAS_GRACIA = 3;
+
     public int $idEmpresaOperadora = 0;
 
     /** URL HTTPS pública del API: Meta la usa para llamar al webhook. Vacío = base_url(). */
@@ -43,6 +47,16 @@ class Plataforma extends BaseConfig
         } catch (\Throwable $e) {
             return 0;
         }
+    }
+
+    public function diasGracia(): int
+    {
+        $valor = env('plataforma.diasGracia');
+        if ($valor !== null && $valor !== '' && is_numeric($valor)) {
+            return max(0, min(30, (int) $valor));
+        }
+
+        return self::DIAS_GRACIA;
     }
 
     public function urlApi(): string

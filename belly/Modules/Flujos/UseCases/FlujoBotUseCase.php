@@ -178,14 +178,18 @@ class FlujoBotUseCase
      */
     public function procesarPendientes(int $limite = 50): int
     {
-        $pendientes = db_connect()->table('flujo_sesion')
+        $consulta = db_connect()->table('flujo_sesion')
             ->select('id, id_empresa')
             ->whereIn('estado', ['activa', 'esperando'])
             ->where('reanudar_at IS NOT NULL', null, false)
             ->where('reanudar_at <= NOW()', null, false)
             ->orderBy('reanudar_at', 'ASC')
-            ->limit($limite)
-            ->get()->getResultArray();
+            ->limit($limite);
+        $bloqueadas = \Belly\Configuracion\UseCases\SuscripcionUseCase::idsBloqueadas();
+        if ($bloqueadas !== []) {
+            $consulta->whereNotIn('id_empresa', $bloqueadas);
+        }
+        $pendientes = $consulta->get()->getResultArray();
 
         $hechos = 0;
         foreach ($pendientes as $fila) {

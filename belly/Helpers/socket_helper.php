@@ -201,6 +201,16 @@ class SocketHelper
         return self::enviar($idEmpresa, 'sesion', ['motivo' => 'pausada']);
     }
 
+    /** Cambió la suscripción (suspendida, reactivada, pagada): cada pantalla abierta se pone al día. */
+    public static function avisarCuenta(int $idEmpresa, string $motivo): bool
+    {
+        if ($idEmpresa <= 0) {
+            return false;
+        }
+
+        return self::enviar($idEmpresa, 'sesion', ['motivo' => $motivo]);
+    }
+
     /** Nunca debe frenar ni romper la petición: si el socket está caído, se registra y se sigue. */
     private static function emitir(string $evento, array $datos): bool
     {

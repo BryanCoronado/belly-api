@@ -27,6 +27,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
         $routes->put('app-asesor/usuarios/(:num)/acceso', 'EmpresaControllerApi::guardarAccesoAppAsesor/$1', ['as' => 'apiv1_empresa_app_asesor_acceso']);
         $routes->post('app-asesor/apk', 'EmpresaControllerApi::subirApkAsesor', ['as' => 'apiv1_empresa_app_asesor_apk']);
         $routes->get('pagos', 'PagoControllerApi::mios', ['as' => 'apiv1_empresa_pagos']);
+        $routes->put('suscripcion/renovacion', 'SuscripcionControllerApi::renovacion', ['as' => 'apiv1_empresa_suscripcion_renovacion']);
         $routes->put('adicionales/(:num)', 'AdicionalControllerApi::contratar/$1', ['as' => 'apiv1_empresa_adicional']);
     });
 });
@@ -60,6 +61,8 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
         $routes->get('empresas', 'EmpresaControllerApi::listar', ['as' => 'apiv1_empresas']);
         $routes->put('empresas/(:num)/estado', 'EmpresaControllerApi::cambiarEstado/$1', ['as' => 'apiv1_empresas_estado']);
         $routes->put('empresas/(:num)/plan', 'PlanControllerApi::asignar/$1', ['as' => 'apiv1_empresas_plan']);
+        $routes->get('empresas/(:num)/suscripcion', 'SuscripcionControllerApi::detalle/$1', ['as' => 'apiv1_empresas_suscripcion']);
+        $routes->post('empresas/(:num)/suscripcion/(:segment)', 'SuscripcionControllerApi::accion/$1/$2', ['as' => 'apiv1_empresas_suscripcion_accion']);
         $routes->post('empresas', 'EmpresaControllerApi::crear', ['as' => 'apiv1_empresas_crear']);
         $routes->get('planes/vista', 'PlanControllerApi::vistaMonedas', ['as' => 'apiv1_planes_vista']);
         $routes->get('planes', 'PlanControllerApi::listar', ['as' => 'apiv1_planes']);
@@ -75,3 +78,6 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
         $routes->put('pagos/(:num)', 'PagoControllerApi::marcar/$1', ['as' => 'apiv1_pagos_marcar']);
     });
 });
+
+// Lo llama el servidor de tiempo real: termina pruebas, abre cobros de renovación y suspende a quien no pagó.
+$routes->post('v1/interno/suscripciones/procesar', '\Belly\Configuracion\Controllers\Api\SuscripcionControllerApi::procesar', ['as' => 'apiv1_suscripciones_procesar']);

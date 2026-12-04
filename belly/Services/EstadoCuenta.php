@@ -2,18 +2,16 @@
 
 namespace Belly\Services;
 
-use Belly\Configuracion\UseCases\PagoUseCase;
+use Belly\Configuracion\UseCases\SuscripcionUseCase;
 
 /**
- * Prueba, al día, por pagar o vencida. Una cuenta vencida solo puede entrar a Membresía;
- * los chats que llegan por WhatsApp siguen entrando.
+ * Lo que la sesión necesita saber de la suscripción: prueba, activa, por pagar, suspendida o cancelada.
+ * Suspendida o cancelada = bloqueada: el admin solo entra a Membresía y los asesores no entran.
+ * Los chats que llegan por WhatsApp siguen guardándose.
  */
 class EstadoCuenta
 {
     public const DIAS_PRUEBA = 6;
-
-    /** Días que tiene una empresa para pagar el mes antes de quedar vencida. */
-    public const DIAS_PARA_PAGAR = 3;
 
     public static function finPrueba(?string $clavePlan = null): string
     {
@@ -47,92 +45,53 @@ class EstadoCuenta
         cache()->delete('estado_cuenta_' . $idEmpresa);
     }
 
-    /** Fecha hasta la que dura la prueba, si aún no termina. */
-    public static function pruebaVigente(int $idEmpresa): ?string
+    /** @return array<string, mixed> */
+    public static function sinCobro(): array
     {
-        $hasta = self::pruebaHasta($idEmpresa);
-
-        return $hasta !== null && strtotime($hasta) > time() ? $hasta : null;
-    }
-
-    /** La prueba se cierra en cuanto la empresa paga. */
-    public static function cerrarPrueba(int $idEmpresa): void
-    {
-        if (self::pruebaVigente($idEmpresa) !== null) {
-            db_connect()->table('empresa')->where('id', $idEmpresa)->update(['prueba_hasta' => date('Y-m-d H:i:s')]);
-        }
-        self::olvidar($idEmpresa);
+        return [
+            'estado' => 'activa',
+            'prueba_hasta' => null,
+            'dias_restantes' => 0,
+            'periodo_inicio' => null,
+            'periodo_fin' => null,
+            'gracia_hasta' => null,
+            'renovar' => true,
+            'suspendida_at' => null,
+            'cancelada_at' => null,
+            'motivo' => null,
+            'pago' => null,
+            'proximo_cobro' => null,
+        ];
     }
 
     public function bloqueada(int $idEmpresa): bool
     {
-        if ($idEmpresa <= 0) {
-            return false;
-        }
-
-        return (bool) cache()->remember(
-            'estado_cuenta_' . $idEmpresa,
-            60,
-            fn (): int => $this->deEmpresa($idEmpresa)['estado'] === 'vencida' ? 1 : 0,
-        );
+        return in_array($this->estado($idEmpresa), SuscripcionUseCase::BLOQUEADAS, true);
     }
 
-    /**
-     * @return array{estado: string, prueba_hasta: ?string, dias_restantes: int, pago: ?array<string, mixed>}
-     */
-    public function deEmpresa(int $idEmpresa): array
+    /** Estado corto, guardado un minuto: lo consulta el filtro en cada petición. */
+    public function estado(int $idEmpresa): ?string
     {
-        $hasta = self::pruebaHasta($idEmpresa);
-        $salida = ['estado' => 'activa', 'prueba_hasta' => $hasta, 'dias_restantes' => 0, 'pago' => null];
-        if ($idEmpresa <= 0 || Autorizacion::esEmpresaDueño($idEmpresa)) {
-            return $salida;
-        }
-
-        if ($hasta !== null && strtotime($hasta) > time()) {
-            $salida['estado'] = 'prueba';
-            $salida['dias_restantes'] = max(1, (int) ceil((strtotime($hasta) - time()) / 86400));
-
-            return $salida;
-        }
-
-        if (! db_connect()->tableExists('pago')) {
-            return $salida;
-        }
-        (new PagoUseCase())->sincronizarCargoMes($idEmpresa);
-
-        $pendiente = db_connect()->table('pago')
-            ->where('id_empresa', $idEmpresa)
-            ->whereIn('estado', ['pendiente', 'vencido'])
-            ->orderBy('vencimiento', 'ASC')
-            ->get()
-            ->getRowArray();
-        if ($pendiente === null) {
-            return $salida;
-        }
-
-        $vence = (string) ($pendiente['vencimiento'] ?? '');
-        $vencida = $pendiente['estado'] === 'vencido' || ($vence !== '' && strtotime($vence . ' 23:59:59') < time());
-        $pago = (new CambioMoneda())->aplicarPago([
-            'monto' => (float) $pendiente['monto'],
-            'moneda' => (string) $pendiente['moneda'],
-            'periodo' => (string) $pendiente['periodo'],
-            'vencimiento' => $vence ?: null,
-        ], $idEmpresa);
-
-        $salida['estado'] = $vencida ? 'vencida' : 'por_pagar';
-        $salida['pago'] = $pago;
-
-        return $salida;
-    }
-
-    private static function pruebaHasta(int $idEmpresa): ?string
-    {
-        if ($idEmpresa <= 0 || ! db_connect()->fieldExists('prueba_hasta', 'empresa')) {
+        if ($idEmpresa <= 0 || ! SuscripcionUseCase::disponible()) {
             return null;
         }
-        $fila = db_connect()->table('empresa')->select('prueba_hasta')->where('id', $idEmpresa)->get()->getRowArray();
-        $hasta = (string) ($fila['prueba_hasta'] ?? '');
 
-        return $hasta !== '' ? $hasta : null;
+        $estado = cache()->remember(
+            'estado_cuenta_' . $idEmpresa,
+            60,
+            fn (): string => (string) ((new SuscripcionUseCase())->sincronizar($idEmpresa)['estado'] ?? 'activa'),
+        );
+
+        return is_string($estado) ? $estado : null;
+    }
+
+    /** @return array<string, mixed> */
+    public function deEmpresa(int $idEmpresa): array
+    {
+        if ($idEmpresa <= 0 || ! SuscripcionUseCase::disponible() || Autorizacion::esEmpresaDueño($idEmpresa)) {
+            return self::sinCobro();
+        }
+
+        return (new SuscripcionUseCase())->estadoPublico($idEmpresa);
     }
 }

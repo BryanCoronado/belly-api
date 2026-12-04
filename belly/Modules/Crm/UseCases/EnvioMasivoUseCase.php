@@ -322,10 +322,15 @@ class EnvioMasivoUseCase
             ->where('estado', 'enviando')->where('updated_at <', $limite)
             ->update(['estado' => 'fallido', 'detalle' => 'El envío se interrumpió antes de confirmar.', 'updated_at' => date('Y-m-d H:i:s')]);
 
-        $envios = $this->db->table('envio_masivo')
+        $consulta = $this->db->table('envio_masivo')
             ->where('estado', 'enviando')->where('deleted_at', null)
-            ->orderBy('id', 'ASC')
-            ->get()->getResultArray();
+            ->orderBy('id', 'ASC');
+        // Cuenta suspendida: la campaña espera; sigue sola cuando la empresa paga.
+        $bloqueadas = \Belly\Configuracion\UseCases\SuscripcionUseCase::idsBloqueadas();
+        if ($bloqueadas !== []) {
+            $consulta->whereNotIn('id_empresa', $bloqueadas);
+        }
+        $envios = $consulta->get()->getResultArray();
 
         $hechos = 0;
         foreach ($envios as $envio) {

@@ -194,6 +194,13 @@ class AuthController extends BaseController
         auth()->desbloquearCuenta();
         $usuario = auth()->getUsuario();
 
+        if (! Autorizacion::esOperadorDe($usuario) && (int) ($usuario->sudo ?? 0) !== 1) {
+            $estadoSuscripcion = (new \Belly\Services\EstadoCuenta())->estado((int) ($usuario->id_empresa ?? 0));
+            if (in_array($estadoSuscripcion, \Belly\Configuracion\UseCases\SuscripcionUseCase::BLOQUEADAS, true)) {
+                return $this->failForbidden(\Belly\Filters\AuthFilter::textoSuspendida($estadoSuscripcion, false), 'Auth');
+            }
+        }
+
         $desdeAppAsesor = strtolower(trim((string) $this->request->getHeaderLine('X-Belly-Client'))) === 'asesor-app';
         if ($desdeAppAsesor) {
             $idEmpresa = (int) ($usuario->id_empresa ?? 0);

@@ -74,16 +74,10 @@ class AuthFilter implements FilterInterface {
                 }
             }
 
-            if ($uso === 'sesion' && ! $this->libreConCuentaVencida($request)) {
-                $idEmpresa = (int) (id_empresa_sesion() ?? (auth()->getUsuario()->id_empresa ?? 0));
-                if ((new \Belly\Services\EstadoCuenta())->bloqueada($idEmpresa)) {
-                    return service('response')->setJSON([
-                        'status' => ResponseInterface::HTTP_PAYMENT_REQUIRED,
-                        'error' => 'CuentaVencida',
-                        'messages' => [
-                            'error' => 'Tu cuenta está pausada por un pago pendiente. Págalo en Membresía para seguir.',
-                        ],
-                    ])->setStatusCode(ResponseInterface::HTTP_PAYMENT_REQUIRED);
+            if ($uso === 'sesion') {
+                $bloqueo = $this->bloqueoPorSuscripcion($request);
+                if ($bloqueo !== null) {
+                    return $bloqueo;
                 }
             }
 
@@ -126,11 +120,62 @@ class AuthFilter implements FilterInterface {
         return str_contains($ruta, '/descarga') || str_contains($ruta, '/archivo');
     }
 
-    /** Lo que necesita Membresía para mostrar la deuda y pagarla. */
-    private function libreConCuentaVencida(RequestInterface $request): bool
+    /**
+     * Suscripción suspendida o cancelada: el admin solo puede ver Membresía y pagar (402);
+     * los asesores quedan fuera (401) hasta que la empresa pague.
+     */
+    private function bloqueoPorSuscripcion(RequestInterface $request): ?ResponseInterface
     {
+        $usuario = auth()->getUsuario();
+        if (\Belly\Services\Autorizacion::esOperadorDe($usuario)) {
+            return null;
+        }
+        $idEmpresa = (int) (id_empresa_sesion() ?? ($usuario->id_empresa ?? 0));
+        $estado = (new \Belly\Services\EstadoCuenta())->estado($idEmpresa);
+        if (! in_array($estado, \Belly\Configuracion\UseCases\SuscripcionUseCase::BLOQUEADAS, true)) {
+            return null;
+        }
+
         $ruta = $this->rutaV1($request);
-        foreach (['auth/', 'perfil', 'empresa/pagos', 'empresa/cupo', 'empresa/modo', 'integraciones/whatsapp/costos', 'integraciones/whatsapp/conectado'] as $libre) {
+        $esAdmin = (int) ($usuario->sudo ?? 0) === 1;
+        if (! $esAdmin) {
+            if (str_starts_with($ruta, 'auth/')) {
+                return null;
+            }
+
+            return $this->unAuthorizedResponse(self::textoSuspendida($estado, false));
+        }
+        if ($this->libreConCuentaVencida($ruta)) {
+            return null;
+        }
+
+        return service('response')->setJSON([
+            'status' => ResponseInterface::HTTP_PAYMENT_REQUIRED,
+            'error' => 'CuentaSuspendida',
+            'estado' => $estado,
+            'messages' => [
+                'error' => self::textoSuspendida($estado, true),
+            ],
+        ])->setStatusCode(ResponseInterface::HTTP_PAYMENT_REQUIRED);
+    }
+
+    public static function textoSuspendida(?string $estado, bool $esAdmin): string
+    {
+        if ($esAdmin) {
+            return $estado === 'cancelada'
+                ? 'Tu suscripción está cancelada. Elige un plan y paga en Membresía para volver a usar Belly.'
+                : 'Tu cuenta está suspendida por falta de pago. Paga en Membresía para seguir.';
+        }
+
+        return $estado === 'cancelada'
+            ? 'La suscripción de tu empresa está cancelada. Avísale al administrador.'
+            : 'La cuenta de tu empresa está suspendida por falta de pago. Avísale al administrador.';
+    }
+
+    /** Lo que necesita Membresía para mostrar la deuda y pagarla. */
+    private function libreConCuentaVencida(string $ruta): bool
+    {
+        foreach (['auth/', 'perfil', 'empresa/pagos', 'empresa/cupo', 'empresa/modo', 'empresa/suscripcion', 'empresa/adicionales', 'integraciones/whatsapp/costos', 'integraciones/whatsapp/conectado'] as $libre) {
             if (str_starts_with($ruta, $libre)) {
                 return true;
             }

@@ -7,6 +7,7 @@ use Belly\AgenteIa\Domain\ContextoAtencion;
 use Belly\AgenteIa\Domain\Identificador;
 use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\RepositorioHerramientas;
+use Belly\Services\HojaCalculo;
 use DomainException;
 
 /**
@@ -16,7 +17,6 @@ use DomainException;
 class BaseReferenciasUseCase
 {
     private const MAX_FILAS_IMPORTAR = 20000;
-    private const MAX_BYTES_IMPORTAR = 8 * 1024 * 1024;
     private const MAX_DATOS = 15;
     private const ESTADOS = ['pendiente', 'registrado', 'descartado'];
 
@@ -60,25 +60,16 @@ class BaseReferenciasUseCase
     }
 
     /**
-     * Importa un CSV (separado por comas, punto y coma o tabulaciones) cuya primera fila son los títulos.
+     * Importa un CSV (texto) o la hoja ya leída de un Excel/CSV. La primera fila son los títulos.
      * Cada columna de identificador (placa, VIN…) crea un registro con los datos del resto de columnas.
      *
+     * @param string|list<list<string>> $archivo
      * @return array{nuevos: int, actualizados: int, errores: int, detalle_errores: list<string>}
      */
-    public function importar(mixed $csv): array
+    public function importar(mixed $archivo): array
     {
         $idEmpresa = $this->idEmpresa();
-        $texto = is_string($csv) ? $csv : '';
-        if (trim($texto) === '') {
-            throw new DomainException('El archivo está vacío.');
-        }
-        if (strlen($texto) > self::MAX_BYTES_IMPORTAR) {
-            throw new DomainException('El archivo es muy grande (máximo 8 MB). Divídelo en partes.');
-        }
-        $texto = preg_replace('/^\xEF\xBB\xBF/', '', $texto) ?? $texto;
-        if (! mb_check_encoding($texto, 'UTF-8')) {
-            $texto = mb_convert_encoding($texto, 'UTF-8', 'Windows-1252');
-        }
+        $filas = is_array($archivo) ? $archivo : HojaCalculo::desdeTexto(is_string($archivo) ? $archivo : '');
 
         $campos = $this->campos($idEmpresa);
         $porNombre = [];
@@ -87,20 +78,13 @@ class BaseReferenciasUseCase
             $porNombre[ConfigHerramientas::clave($campo['etiqueta'])] = $campo;
         }
 
-        $primera = strtok($texto, "\n") ?: '';
-        $separador = array_search(max($c = [',' => substr_count($primera, ','), ';' => substr_count($primera, ';'), "\t" => substr_count($primera, "\t")]), $c, true) ?: ',';
-        $archivo = fopen('php://temp', 'r+');
-        fwrite($archivo, $texto);
-        rewind($archivo);
-
         $titulos = [];
-        foreach (fgetcsv($archivo, 0, $separador, '"', '') ?: [] as $titulo) {
+        foreach (array_shift($filas) ?? [] as $titulo) {
             $clave = ConfigHerramientas::clave((string) $titulo);
             $titulos[] = isset($porNombre[$clave]) ? $porNombre[$clave]['clave'] : $clave;
         }
         $columnasId = array_values(array_filter($titulos, static fn (string $t): bool => isset($porNombre[$t]) && $porNombre[$t]['tipo'] === 'identificador'));
         if ($columnasId === []) {
-            fclose($archivo);
             $nombres = implode(', ', array_column(array_filter($campos, static fn (array $c): bool => $c['tipo'] === 'identificador'), 'etiqueta'));
             throw new DomainException($nombres !== ''
                 ? "La primera fila debe tener los títulos y al menos una columna llamada: {$nombres}."
@@ -108,12 +92,11 @@ class BaseReferenciasUseCase
         }
 
         $resultado = ['nuevos' => 0, 'actualizados' => 0, 'errores' => 0, 'detalle_errores' => []];
-        $linea = 1;
         $db = db_connect();
         $db->transStart();
-        while (($fila = fgetcsv($archivo, 0, $separador, '"', '')) !== false) {
-            $linea++;
-            if ($linea - 1 > self::MAX_FILAS_IMPORTAR) {
+        foreach ($filas as $n => $fila) {
+            $linea = $n + 2;
+            if ($n >= self::MAX_FILAS_IMPORTAR) {
                 $resultado['detalle_errores'][] = 'Se importaron solo las primeras ' . self::MAX_FILAS_IMPORTAR . ' filas.';
                 break;
             }
@@ -149,7 +132,6 @@ class BaseReferenciasUseCase
             }
         }
         $db->transComplete();
-        fclose($archivo);
 
         return $resultado;
     }

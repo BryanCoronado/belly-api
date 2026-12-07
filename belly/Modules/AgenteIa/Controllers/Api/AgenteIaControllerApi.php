@@ -3,6 +3,7 @@
 namespace Belly\AgenteIa\Controllers\Api;
 
 use App\Controllers\BaseController;
+use Belly\Services\HojaCalculo;
 use CodeIgniter\HTTP\Exceptions\HTTPException;
 
 class AgenteIaControllerApi extends BaseController
@@ -84,7 +85,14 @@ class AgenteIaControllerApi extends BaseController
 
     public function importarReferencias()
     {
-        return $this->ejecutar(fn () => service('BaseReferenciasUseCase')->importar($this->datos()['csv'] ?? ''));
+        return $this->ejecutar(function () {
+            $archivo = $this->request->getFile('archivo');
+            if ($archivo !== null && $archivo->isValid()) {
+                return service('BaseReferenciasUseCase')->importar(HojaCalculo::desdeArchivo($archivo->getTempName(), $archivo->getClientName()));
+            }
+
+            return service('BaseReferenciasUseCase')->importar($this->datos()['csv'] ?? '');
+        });
     }
 
     public function pendientes()

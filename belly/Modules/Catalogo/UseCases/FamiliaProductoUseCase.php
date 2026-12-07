@@ -39,9 +39,11 @@ class FamiliaProductoUseCase
     }
 
     /** @param array<string, mixed> $datos @return array<string, mixed> */
-    public function crear(array $datos): array
+    public function crear(array $datos, bool $exigirCupo = true): array
     {
-        cupo()->exigirFamilias();
+        if ($exigirCupo) {
+            cupo()->exigirFamilias();
+        }
         $ultimo = $this->familias->builder()->selectMax('orden', 'maximo')->where('deleted_at', null)->get()->getRowArray();
 
         $id = $this->familias->insert([

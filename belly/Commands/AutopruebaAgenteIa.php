@@ -14,8 +14,10 @@ use Belly\AgenteIa\Services\Herramientas;
 use Belly\AgenteIa\Services\RespondedorIa;
 use Belly\AgenteIa\UseCases\AgenteIaUseCase;
 use Belly\AgenteIa\UseCases\BaseReferenciasUseCase;
+use Belly\Catalogo\UseCases\ImportarCatalogoUseCase;
 use Belly\Catalogo\UseCases\ProductoUseCase;
 use Belly\Services\ContextoEmpresa;
+use Belly\Services\HojaCalculo;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 
@@ -334,6 +336,81 @@ class AutopruebaAgenteIa extends BaseCommand
         $editado = $catalogo->actualizar($productos['bosch'], ['stock' => '7', 'vende_mayor' => true, 'precio_mayor' => '130,50', 'mayor_desde' => '6', 'equivalentes' => "04465-0K240;\nD2234, 04465-0K240", 'aplica_a' => [['Marca' => 'Toyota', 'modelo' => 'Hilux', 'anio' => '2016-2022'], ['x' => '']]]);
         $this->ok($editado['stock'] === 7 && $editado['precio_mayor'] === 130.5 && $editado['mayor_desde'] === 6 && $editado['equivalentes'] === '04465-0K240, D2234', 'el catálogo guarda stock, precio por mayor y equivalentes sin repetir');
         $this->ok($editado['aplica_a'] === [['marca' => 'Toyota', 'modelo' => 'Hilux', 'anio' => '2016-2022']], 'y «aplica a» limpio');
+
+        $this->importacionCatalogo($catalogo);
+    }
+
+    private function importacionCatalogo(ProductoUseCase $catalogo): void
+    {
+        CLI::write('Importar productos (Excel / CSV)', 'yellow');
+        $importar = new ImportarCatalogoUseCase();
+        $csv = "Nombre;Familia;Código;Marca;Precio;Stock;Por mayor;Precio mayor;Desde;Equivalentes;Aplica marca;Aplica modelo;Aplica año;Aplica motor\n"
+            . "Soporte motor Autoprueba;Motor Autoprueba;AUTO-SOP-1;Nakata;S/ 1,350.00;12;sí;280;6;54402-0K050;Toyota;Hilux;2016-2022;2.4\n"
+            . ";;AUTO-SOP-1;;;;;;;;Toyota;Fortuner;2016-2020;2.7\n"
+            . "Filtro Autoprueba;motor autoprueba;AUTO-FIL-2;Mann;45,50;0;no;;;;Toyota;Hilux;2016+;\n"
+            . ";;;;;;;;;;Toyota;Fortuner;2016+;\n"
+            . "Precio malo;;AUTO-X-3;;abc;;;;;;;;;\n";
+        $r = $importar->importar($csv);
+        $this->ok($r['creados'] === 2 && $r['familias_creadas'] === 1 && count($r['errores']) === 1 && str_starts_with($r['errores'][0], 'Fila 6'), 'crea 2 productos, 1 familia (sin repetirla por mayúsculas) y avisa la fila con precio malo');
+
+        $porCodigo = [];
+        foreach ($catalogo->listar(['q' => 'AUTO-']) as $p) {
+            $porCodigo[$p['codigo']] = $p;
+        }
+        $sop = $porCodigo['AUTO-SOP-1'] ?? [];
+        $fil = $porCodigo['AUTO-FIL-2'] ?? [];
+        $this->ok(($sop['precio'] ?? null) == 1350 && ($sop['stock'] ?? null) === 12 && ($sop['vende_mayor'] ?? false) === true && ($sop['precio_mayor'] ?? null) == 280 && ($sop['mayor_desde'] ?? null) === 6, 'precio con «S/ 1,350.00», stock y venta por mayor');
+        $this->ok(count($sop['aplica_a'] ?? []) === 2 && ($sop['aplica_a'][1]['modelo'] ?? '') === 'Fortuner' && ($sop['aplica_a'][0]['anio'] ?? '') === '2016-2022', 'repetir el código suma otra combinación de «Aplica a» (Año → anio)');
+        $this->ok(($fil['precio'] ?? null) == 45.5 && ($fil['disponibilidad'] ?? '') === 'agotado' && count($fil['aplica_a'] ?? []) === 2 && ($fil['familia'] ?? '') === 'Motor Autoprueba', 'decimales con coma, stock 0 = agotado y fila sin nombre = otra combinación');
+
+        $r2 = $importar->importar("Código;Stock\nAUTO-SOP-1;30\nAUTO-NUEVO;4\n");
+        $sop2 = $catalogo->obtener((int) ($sop['id'] ?? 0));
+        $this->ok($r2['actualizados'] === 1 && $r2['creados'] === 0 && $sop2['stock'] === 30 && $sop2['nombre'] === 'Soporte motor Autoprueba' && count($sop2['aplica_a']) === 2, 'actualizar solo el stock por código no borra lo demás');
+        $this->ok(count($r2['errores']) === 1 && str_contains($r2['errores'][0], 'ponle nombre'), 'un código nuevo sin nombre se avisa');
+
+        $r3 = $importar->importar("Código;Precio\nAUTO-SOP-1;999\n", false);
+        $this->ok($r3['omitidos'] === 1 && $catalogo->obtener((int) $sop['id'])['precio'] == 1350, 'con «no actualizar» deja los existentes como estaban');
+
+        $ruta = $this->xlsxDePrueba();
+        try {
+            $filas = HojaCalculo::desdeArchivo($ruta, 'productos.xlsx');
+            $this->ok(($filas[0][0] ?? '') === 'Nombre' && ($filas[1][2] ?? '') === '99.9' && ($filas[3][0] ?? '') === 'Pastilla Autoprueba XLSX' && HojaCalculo::vacia($filas[2]), 'lee un .xlsx (textos compartidos, números y filas salteadas)');
+            $r4 = $importar->importar($filas);
+            $this->ok($r4['creados'] === 2 && $r4['errores'] === [], 'e importa productos desde Excel');
+        } finally {
+            @unlink($ruta);
+        }
+        try {
+            HojaCalculo::desdeArchivo(__FILE__, 'viejo.xls');
+            $this->ok(false, 'pide guardar como .xlsx si llega un .xls antiguo');
+        } catch (\DomainException) {
+            $this->ok(true, 'pide guardar como .xlsx si llega un .xls antiguo');
+        }
+        try {
+            $importar->importar("Precio;Stock\n1;2\n");
+            $this->ok(false, 'sin columna Nombre explica qué falta');
+        } catch (\DomainException $e) {
+            $this->ok(str_contains($e->getMessage(), 'Nombre'), 'sin columna Nombre explica qué falta');
+        }
+    }
+
+    /** Un .xlsx mínimo como el que guarda Excel: textos compartidos, un número decimal y la fila 3 vacía. */
+    private function xlsxDePrueba(): string
+    {
+        $ruta = tempnam(sys_get_temp_dir(), 'xlsx');
+        $zip = new \ZipArchive();
+        $zip->open($ruta, \ZipArchive::OVERWRITE);
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Productos" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/hoja.xml"/></Relationships>');
+        $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Nombre</t></si><si><t>Código</t></si><si><t>Precio</t></si><si><r><t>Disco </t></r><r><t>Autoprueba XLSX</t></r></si><si><t>AUTO-XL-1</t></si><si><t>Pastilla Autoprueba XLSX</t></si></sst>');
+        $zip->addFromString('xl/worksheets/hoja.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            . '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>'
+            . '<row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2" t="s"><v>4</v></c><c r="C2"><v>99.900000000000006</v></c></row>'
+            . '<row r="4"><c r="A4" t="s"><v>5</v></c><c r="C4" t="inlineStr"><is><t>45</t></is></c></row>'
+            . '</sheetData></worksheet>');
+        $zip->close();
+
+        return $ruta;
     }
 
     /** @return array<string, int> */

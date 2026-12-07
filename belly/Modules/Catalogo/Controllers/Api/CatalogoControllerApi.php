@@ -3,6 +3,7 @@
 namespace Belly\Catalogo\Controllers\Api;
 
 use App\Controllers\BaseController;
+use Belly\Services\HojaCalculo;
 
 class CatalogoControllerApi extends BaseController
 {
@@ -69,6 +70,19 @@ class CatalogoControllerApi extends BaseController
             catalogo_productos()->eliminar($id);
 
             return ['eliminado' => true];
+        });
+    }
+
+    public function importarProductos()
+    {
+        return $this->ejecutar(function () {
+            $archivo = $this->request->getFile('archivo');
+            if ($archivo === null || ! $archivo->isValid()) {
+                throw new \DomainException('Elige un archivo Excel (.xlsx) o CSV.');
+            }
+            $actualizar = filter_var($this->request->getPost('actualizar') ?? '1', FILTER_VALIDATE_BOOLEAN);
+
+            return service('ImportarCatalogoUseCase')->importar(HojaCalculo::desdeArchivo($archivo->getTempName(), $archivo->getClientName()), $actualizar);
         });
     }
 

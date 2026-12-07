@@ -33,6 +33,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
         $routes->delete('familias/(:num)', 'CatalogoControllerApi::eliminarFamilia/$1', ['as' => 'apiv1_catalogo_familias_eliminar']);
 
         $routes->post('productos', 'CatalogoControllerApi::crearProducto', ['as' => 'apiv1_catalogo_productos_crear']);
+        $routes->post('productos/importar', 'CatalogoControllerApi::importarProductos', ['as' => 'apiv1_catalogo_productos_importar']);
         $routes->post('productos/imagen', 'CatalogoControllerApi::subirImagen', ['as' => 'apiv1_catalogo_productos_imagen']);
         $routes->put('productos/(:num)', 'CatalogoControllerApi::actualizarProducto/$1', ['as' => 'apiv1_catalogo_productos_actualizar']);
         $routes->put('productos/(:num)/estado', 'CatalogoControllerApi::cambiarEstadoProducto/$1', ['as' => 'apiv1_catalogo_productos_estado']);

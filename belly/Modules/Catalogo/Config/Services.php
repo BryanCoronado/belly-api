@@ -4,6 +4,7 @@ namespace Belly\Catalogo\Config;
 
 use Belly\Catalogo\UseCases\FamiliaProductoUseCase;
 use Belly\Catalogo\UseCases\ImagenProductoUseCase;
+use Belly\Catalogo\UseCases\ImportarCatalogoUseCase;
 use Belly\Catalogo\UseCases\PedidoCatalogoUseCase;
 use Belly\Catalogo\UseCases\ProductoUseCase;
 use Belly\Catalogo\UseCases\VitrinaUseCase;
@@ -27,6 +28,15 @@ class Services extends BaseService
         }
 
         return new ProductoUseCase();
+    }
+
+    public static function ImportarCatalogoUseCase($config = null, bool $getShared = true): ImportarCatalogoUseCase
+    {
+        if ($getShared) {
+            return self::getSharedInstance('ImportarCatalogoUseCase', $config);
+        }
+
+        return new ImportarCatalogoUseCase();
     }
 
     public static function ImagenProductoUseCase($config = null, bool $getShared = true): ImagenProductoUseCase

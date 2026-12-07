@@ -52,7 +52,68 @@ class AgenteIaControllerApi extends BaseController
 
     public function probar(int $id)
     {
-        return $this->ejecutar(fn () => agentes_ia()->probar($id, $this->datos()['charla'] ?? []));
+        return $this->ejecutar(function () use ($id) {
+            $datos = $this->datos();
+
+            return agentes_ia()->probar($id, $datos['charla'] ?? [], $datos['contexto'] ?? null);
+        });
+    }
+
+    public function referencias()
+    {
+        return $this->ejecutar(fn () => service('BaseReferenciasUseCase')->referencias($this->request->getGet('q'), $this->request->getGet('pagina')));
+    }
+
+    public function guardarReferencia()
+    {
+        return $this->ejecutar(function () {
+            service('BaseReferenciasUseCase')->guardarReferencia($this->datos());
+
+            return ['guardado' => true];
+        });
+    }
+
+    public function eliminarReferencia(int $id)
+    {
+        return $this->ejecutar(static function () use ($id) {
+            service('BaseReferenciasUseCase')->eliminarReferencia($id);
+
+            return ['eliminado' => true];
+        });
+    }
+
+    public function importarReferencias()
+    {
+        return $this->ejecutar(fn () => service('BaseReferenciasUseCase')->importar($this->datos()['csv'] ?? ''));
+    }
+
+    public function pendientes()
+    {
+        return $this->ejecutar(fn () => service('BaseReferenciasUseCase')->pendientes($this->request->getGet('estado')));
+    }
+
+    public function registrarPendiente(int $id)
+    {
+        return $this->ejecutar(function () use ($id) {
+            service('BaseReferenciasUseCase')->registrarPendiente($id, $this->datos());
+
+            return ['registrado' => true];
+        });
+    }
+
+    public function descartarPendiente(int $id)
+    {
+        return $this->ejecutar(static function () use ($id) {
+            service('BaseReferenciasUseCase')->descartarPendiente($id);
+
+            return ['descartado' => true];
+        });
+    }
+
+    /** Para cualquier asesor con acceso al chat (no solo administradores). */
+    public function resumenConversacion(int $idConversacion)
+    {
+        return $this->ejecutar(static fn () => service('BaseReferenciasUseCase')->resumenConversacion($idConversacion));
     }
 
     public function agregarConocimiento(int $idAgente)

@@ -2,6 +2,8 @@
 
 namespace Belly\AgenteIa\Services;
 
+use Belly\AgenteIa\Domain\ConfigHerramientas;
+
 /** Datos de los agentes de IA. Siempre recibe la empresa de forma explícita (también sirve desde el webhook). */
 class AgenteRepositorio
 {
@@ -164,6 +166,16 @@ class AgenteRepositorio
             ->update(['estado' => $estado, 'motivo_traspaso' => $motivo, 'updated_at' => date('Y-m-d H:i:s')]);
     }
 
+    /** Última atención con asistente de la conversación (activa o ya derivada), para el resumen que ve el vendedor. @return array<string, mixed>|null */
+    public function ultimaSesion(int $idEmpresa, int $idConversacion): ?array
+    {
+        return db_connect()->table('agente_ia_sesion s')
+            ->select('s.*, a.nombre AS agente, a.herramientas')
+            ->join('agente_ia a', 'a.id = s.id_agente', 'left')
+            ->where('s.id_empresa', $idEmpresa)->where('s.id_conversacion', $idConversacion)
+            ->orderBy('s.id', 'DESC')->get(1)->getRowArray();
+    }
+
     /** @return array<int, int> id_agente => chats atendidos hoy */
     public function atendidosHoy(int $idEmpresa): array
     {
@@ -177,11 +189,11 @@ class AgenteRepositorio
 
     // ───────────── contexto de la conversación ─────────────
 
-    /** Últimos mensajes del chat, del más viejo al más nuevo. @return list<array{contesta:string, mensaje:string, media_type:?string}> */
+    /** Últimos mensajes del chat, del más viejo al más nuevo. @return list<array{id:int, contesta:string, mensaje:string, media_type:?string, media_path:?string}> */
     public function historial(int $idConversacion, int $limite): array
     {
         $filas = db_connect()->table('mensaje')
-            ->select('contesta, mensaje, media_type')
+            ->select('id, contesta, mensaje, media_type, media_path')
             ->where('id_conversacion', $idConversacion)->where('deleted_at', null)
             ->orderBy('id', 'DESC')->limit($limite)->get()->getResultArray();
 
@@ -280,6 +292,7 @@ class AgenteRepositorio
             'palabras_traspaso' => is_array($palabras) ? array_values($palabras) : [],
             'mensaje_traspaso' => (string) ($f['mensaje_traspaso'] ?? ''),
             'temperatura' => (float) $f['temperatura'],
+            'herramientas' => ConfigHerramientas::normalizar($f['herramientas'] ?? null),
         ];
     }
 
@@ -297,6 +310,7 @@ class AgenteRepositorio
             'palabras_traspaso' => json_encode($d['palabras_traspaso'], JSON_UNESCAPED_UNICODE),
             'mensaje_traspaso' => $d['mensaje_traspaso'],
             'temperatura' => $d['temperatura'],
+            'herramientas' => json_encode($d['herramientas'], JSON_UNESCAPED_UNICODE),
         ];
     }
 }

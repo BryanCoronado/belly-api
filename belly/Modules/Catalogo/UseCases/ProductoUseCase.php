@@ -17,6 +17,7 @@ class ProductoUseCase
     private const MAX_IMAGENES = 8;
     private const MAX_VARIANTES = 4;
     private const LIMITE_LISTADO = 500;
+    private const MAX_APLICA_A = 200;
 
     private ProductoModel $productos;
     private FamiliaProductoModel $familias;
@@ -192,8 +193,72 @@ class ProductoUseCase
             $etiqueta = mb_substr(trim((string) ($datos['etiqueta'] ?? '')), 0, 20);
             $fila['etiqueta'] = $etiqueta !== '' ? $etiqueta : null;
         }
+        if (array_key_exists('stock', $datos)) {
+            $fila['stock'] = $this->entero($datos['stock'], 'El stock');
+        }
+        if (array_key_exists('vende_mayor', $datos)) {
+            $fila['vende_mayor'] = $datos['vende_mayor'] ? 1 : 0;
+        }
+        if (array_key_exists('precio_mayor', $datos)) {
+            $fila['precio_mayor'] = $this->precio($datos['precio_mayor']);
+        }
+        if (array_key_exists('mayor_desde', $datos)) {
+            $minimo = $this->entero($datos['mayor_desde'], 'La cantidad mínima por mayor');
+            $fila['mayor_desde'] = $minimo !== null && $minimo > 0 ? $minimo : null;
+        }
+        if (array_key_exists('equivalentes', $datos)) {
+            $codigos = array_unique(array_filter(array_map('trim', preg_split('/[,;\n]+/', (string) ($datos['equivalentes'] ?? '')) ?: [])));
+            $fila['equivalentes'] = $codigos !== [] ? mb_substr(implode(', ', $codigos), 0, 500) : null;
+        }
+        if (array_key_exists('aplica_a', $datos)) {
+            $fila['aplica_a'] = json_encode(self::aplicaA($datos['aplica_a']), JSON_UNESCAPED_UNICODE);
+        }
 
         return $fila;
+    }
+
+    /**
+     * A qué aplica el producto: filas como {marca: Toyota, modelo: Hilux, anio: 2016-2022}.
+     * Las claves son las de los datos que pide el asistente IA.
+     *
+     * @return list<array<string, string>>
+     */
+    public static function aplicaA(mixed $valor): array
+    {
+        if (is_string($valor)) {
+            $valor = json_decode($valor, true);
+        }
+        $filas = [];
+        foreach (is_array($valor) ? $valor : [] as $fila) {
+            if (! is_array($fila)) {
+                continue;
+            }
+            $limpia = [];
+            foreach ($fila as $clave => $dato) {
+                $clave = substr(trim(preg_replace('/[^a-z0-9]+/', '_', strtolower((string) $clave)) ?? '', '_'), 0, 30);
+                $dato = is_scalar($dato) ? mb_substr(trim((string) $dato), 0, 120) : '';
+                if ($clave !== '' && $dato !== '' && count($limpia) < 10) {
+                    $limpia[$clave] = $dato;
+                }
+            }
+            if ($limpia !== []) {
+                $filas[] = $limpia;
+            }
+        }
+
+        return array_slice($filas, 0, self::MAX_APLICA_A);
+    }
+
+    private function entero(mixed $valor, string $nombre): ?int
+    {
+        if ($valor === null || $valor === '') {
+            return null;
+        }
+        if (! is_numeric($valor) || (int) $valor < 0 || (int) $valor > 10_000_000) {
+            throw new DomainException($nombre . ' debe ser un número entero de 0 en adelante.');
+        }
+
+        return (int) $valor;
     }
 
     /** @return list<string> */
@@ -355,6 +420,12 @@ class ProductoUseCase
             'visible_catalogo' => (bool) ($producto->visible_catalogo ?? true),
             'orden' => (int) ($producto->orden ?? 0),
             'activo' => $producto->activo,
+            'stock' => $producto->stock ?? null,
+            'vende_mayor' => (bool) ($producto->vende_mayor ?? false),
+            'precio_mayor' => $producto->precio_mayor ?? null,
+            'mayor_desde' => $producto->mayor_desde ?? null,
+            'equivalentes' => $producto->equivalentes ?? null,
+            'aplica_a' => self::aplicaA($producto->aplica_a ?? null),
         ];
     }
 }

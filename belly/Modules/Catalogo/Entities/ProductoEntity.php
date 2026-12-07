@@ -20,5 +20,10 @@ class ProductoEntity extends Entity
         'detalles' => 'json-array',
         'imagenes' => 'json-array',
         'variantes' => 'json-array',
+        'stock' => '?int',
+        'vende_mayor' => 'bool',
+        'precio_mayor' => '?float',
+        'mayor_desde' => '?int',
+        'aplica_a' => 'json-array',
     ];
 }

@@ -20,5 +20,22 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
         $routes->post('agentes/(:num)/conocimiento', 'AgenteIaControllerApi::agregarConocimiento/$1', ['as' => 'apiv1_ia_conocimiento_crear']);
         $routes->put('agentes/(:num)/conocimiento/(:num)', 'AgenteIaControllerApi::actualizarConocimiento/$1/$2', ['as' => 'apiv1_ia_conocimiento_actualizar']);
         $routes->delete('agentes/(:num)/conocimiento/(:num)', 'AgenteIaControllerApi::eliminarConocimiento/$1/$2', ['as' => 'apiv1_ia_conocimiento_eliminar']);
+
+        $routes->get('referencias', 'AgenteIaControllerApi::referencias', ['as' => 'apiv1_ia_referencias']);
+        $routes->post('referencias', 'AgenteIaControllerApi::guardarReferencia', ['as' => 'apiv1_ia_referencias_guardar']);
+        $routes->post('referencias/importar', 'AgenteIaControllerApi::importarReferencias', ['as' => 'apiv1_ia_referencias_importar']);
+        $routes->delete('referencias/(:num)', 'AgenteIaControllerApi::eliminarReferencia/$1', ['as' => 'apiv1_ia_referencias_eliminar']);
+
+        $routes->get('pendientes', 'AgenteIaControllerApi::pendientes', ['as' => 'apiv1_ia_pendientes']);
+        $routes->post('pendientes/(:num)/registrar', 'AgenteIaControllerApi::registrarPendiente/$1', ['as' => 'apiv1_ia_pendientes_registrar']);
+        $routes->post('pendientes/(:num)/descartar', 'AgenteIaControllerApi::descartarPendiente/$1', ['as' => 'apiv1_ia_pendientes_descartar']);
     });
+});
+
+// Para los asesores (no solo administradores): qué supo el asistente del cliente y qué pidió.
+$routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static function ($routes) {
+    $routes->get('ia/conversaciones/(:num)/resumen', 'AgenteIaControllerApi::resumenConversacion/$1', [
+        'namespace' => 'Belly\AgenteIa\Controllers\Api',
+        'as' => 'apiv1_ia_resumen_conversacion',
+    ]);
 });

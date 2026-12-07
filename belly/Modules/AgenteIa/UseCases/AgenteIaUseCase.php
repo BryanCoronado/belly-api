@@ -2,10 +2,13 @@
 
 namespace Belly\AgenteIa\UseCases;
 
+use Belly\AgenteIa\Domain\ConfigHerramientas;
+use Belly\AgenteIa\Domain\ContextoAtencion;
 use Belly\AgenteIa\Domain\Indicaciones;
 use Belly\AgenteIa\Domain\ModeloLenguaje;
 use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\ClienteOpenAI;
+use Belly\AgenteIa\Services\RepositorioHerramientas;
 use Belly\AgenteIa\Services\RespondedorIa;
 use DomainException;
 
@@ -18,6 +21,8 @@ class AgenteIaUseCase
     private const MAX_PALABRAS = 30;
     private const MAX_INSTRUCCIONES = 8000;
     private const MAX_MENSAJE_PRUEBA = 1000;
+    /** Una foto de 4 MB en base64. */
+    private const MAX_IMAGEN_PRUEBA = 5_600_000;
     /** Intentos por minuto y empresa: cada prueba cuesta dinero en OpenAI y cada conexión llama a OpenAI. */
     private const PRUEBAS_POR_MINUTO = 20;
     private const CONEXIONES_POR_MINUTO = 5;
@@ -46,6 +51,8 @@ class AgenteIaUseCase
             'agentes' => $agentes,
             'modelos' => Indicaciones::MODELOS,
             'tonos' => array_keys(Indicaciones::TONOS),
+            'plantillas' => ConfigHerramientas::plantillas(),
+            'pendientes' => (new RepositorioHerramientas())->contarPendientes($idEmpresa),
         ];
     }
 
@@ -152,21 +159,37 @@ class AgenteIaUseCase
     }
 
     /**
-     * Conversación de prueba con el asistente, sin tocar WhatsApp.
+     * Conversación de prueba con el asistente, sin tocar WhatsApp ni guardar pendientes.
      *
-     * @param mixed $charla list<{rol: cliente|asistente, texto}>
-     * @return array{respuesta: ?string, traspaso: ?string}
+     * @param mixed $charla list<{rol: cliente|asistente, texto, foto_id?, imagen?: data URL solo en la foto nueva}>
+     * @param mixed $contexto lo que devolvió la prueba anterior
+     * @return array<string, mixed>
      */
-    public function probar(int $idAgente, mixed $charla): array
+    public function probar(int $idAgente, mixed $charla, mixed $contexto = null): array
     {
         $idEmpresa = $this->idEmpresa();
         $agente = $this->buscar($idEmpresa, $idAgente);
 
         $lineas = [];
         foreach (is_array($charla) ? $charla : [] as $linea) {
-            $texto = is_array($linea) ? self::limpiar($linea['texto'] ?? '') : '';
-            if ($texto !== '') {
-                $lineas[] = ['rol' => ($linea['rol'] ?? '') === 'asistente' ? 'asistente' : 'cliente', 'texto' => mb_substr($texto, 0, self::MAX_MENSAJE_PRUEBA)];
+            if (! is_array($linea)) {
+                continue;
+            }
+            $rol = ($linea['rol'] ?? '') === 'asistente' ? 'asistente' : 'cliente';
+            $texto = mb_substr(self::limpiar($linea['texto'] ?? ''), 0, self::MAX_MENSAJE_PRUEBA);
+            $idFoto = is_scalar($linea['foto_id'] ?? null) ? mb_substr(preg_replace('/[^A-Za-z0-9_\-]/', '', (string) $linea['foto_id']) ?? '', 0, 40) : '';
+            if ($rol === 'cliente' && $idFoto !== '') {
+                $foto = ['id' => 'prueba-' . $idFoto];
+                $imagen = is_string($linea['imagen'] ?? null) ? $linea['imagen'] : '';
+                if ($imagen !== '') {
+                    if (strlen($imagen) > self::MAX_IMAGEN_PRUEBA || ! preg_match('#^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$#', $imagen)) {
+                        throw new DomainException('La foto debe ser JPG, PNG o WEBP de hasta 4 MB.');
+                    }
+                    $foto['data_url'] = $imagen;
+                }
+                $lineas[] = ['rol' => $rol, 'texto' => $texto, 'foto' => $foto];
+            } elseif ($texto !== '') {
+                $lineas[] = ['rol' => $rol, 'texto' => $texto];
             }
         }
         $lineas = array_slice($lineas, -Indicaciones::MAX_HISTORIAL);
@@ -175,18 +198,32 @@ class AgenteIaUseCase
             throw new DomainException('Escribe un mensaje como si fueras el cliente.');
         }
 
-        if (Indicaciones::pideTraspaso($ultimo['texto'], $agente['palabras_traspaso'])) {
-            return ['respuesta' => $agente['mensaje_traspaso'] ?: null, 'traspaso' => 'El cliente escribió una palabra para hablar con una persona'];
+        $vacio = ['fotos' => [], 'lecturas' => [], 'registro' => [], 'contexto' => ContextoAtencion::limpiar($contexto)];
+        if ($ultimo['texto'] !== '' && Indicaciones::pideTraspaso($ultimo['texto'], $agente['palabras_traspaso'])) {
+            return ['respuesta' => $agente['mensaje_traspaso'] ?: null, 'traspaso' => 'El cliente escribió una palabra para hablar con una persona'] + $vacio;
         }
 
         $this->frenar('ia-probar-' . $idEmpresa, self::PRUEBAS_POR_MINUTO, 'Vas muy rápido con las pruebas. Espera un minuto y sigue.');
-        $respuesta = (new RespondedorIa($this->repositorio, $this->modelo))->responder($idEmpresa, $agente, $lineas);
+        $respuesta = (new RespondedorIa($this->repositorio, $this->modelo))->responder($idEmpresa, $agente, $lineas, null, ContextoAtencion::limpiar($contexto));
         $texto = $respuesta['texto'];
         if ($respuesta['traspaso'] !== null && $texto === null) {
             $texto = $agente['mensaje_traspaso'] ?: null;
         }
 
-        return ['respuesta' => $texto, 'traspaso' => $respuesta['traspaso']];
+        $lecturas = [];
+        foreach ($respuesta['lecturas'] as $id => $lectura) {
+            $lecturas[substr((string) $id, strlen('prueba-'))] = $lectura;
+        }
+
+        return [
+            'respuesta' => $texto,
+            'traspaso' => $respuesta['traspaso'],
+            'fotos' => $respuesta['fotos'],
+            'lecturas' => $lecturas,
+            'registro' => $respuesta['registro'],
+            'contexto' => $respuesta['contexto'],
+            'resumen' => $respuesta['traspaso'] !== null ? ContextoAtencion::resumen($respuesta['contexto'], $agente['herramientas']['campos']) : null,
+        ];
     }
 
     // ───────────── para el reparto (sin sesión: reciben la empresa) ─────────────
@@ -282,6 +319,7 @@ class AgenteIaUseCase
             'palabras_traspaso' => array_values($palabras),
             'mensaje_traspaso' => $mensaje === '' ? null : $mensaje,
             'temperatura' => round(max(0, min(1, (float) ($d['temperatura'] ?? 0.4))), 2),
+            'herramientas' => ConfigHerramientas::normalizar($d['herramientas'] ?? null),
         ];
     }
 

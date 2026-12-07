@@ -2,6 +2,7 @@
 
 namespace Belly\AgenteIa\UseCases;
 
+use Belly\AgenteIa\Domain\ContextoAtencion;
 use Belly\AgenteIa\Domain\Indicaciones;
 use Belly\AgenteIa\Domain\ModeloLenguaje;
 use Belly\AgenteIa\Services\AgenteRepositorio;
@@ -96,7 +97,10 @@ class AtencionIaUseCase
                 $idEmpresa,
                 $agente,
                 $this->charla($idConversacion),
-                $this->repositorio->nombreCliente($idConversacion)
+                $this->repositorio->nombreCliente($idConversacion),
+                ContextoAtencion::limpiar($sesion['contexto'] ?? null),
+                $idConversacion,
+                fn (string $url, string $pie): bool => $this->enviarFoto($idConversacion, $url, $pie)
             );
         } catch (\Throwable $e) {
             log_message('error', '[IA] conv=' . $idConversacion . ': ' . $e->getMessage());
@@ -106,7 +110,10 @@ class AtencionIaUseCase
         }
 
         $enviado = $respuesta['texto'] !== null && $this->enviar($idConversacion, $respuesta['texto']);
-        $this->repositorio->actualizarSesion((int) $sesion['id'], ['respuestas' => (int) $sesion['respuestas'] + ($enviado ? 1 : 0)]);
+        $this->repositorio->actualizarSesion((int) $sesion['id'], [
+            'respuestas' => (int) $sesion['respuestas'] + ($enviado ? 1 : 0),
+            'contexto' => json_encode($respuesta['contexto'], JSON_UNESCAPED_UNICODE),
+        ]);
 
         if ($respuesta['traspaso'] !== null) {
             $this->traspasar($idEmpresa, $sesion, $enviado ? null : $agente, $respuesta['traspaso'], $texto, $cadena);
@@ -172,22 +179,45 @@ class AtencionIaUseCase
         }
     }
 
-    /** @return list<array{rol: string, texto: string}> */
+    /** @return list<array{rol: string, texto: string, foto?: array{id: string, ruta: string}}> */
     private function charla(int $idConversacion): array
     {
         $lineas = [];
         foreach ($this->repositorio->historial($idConversacion, Indicaciones::MAX_HISTORIAL) as $m) {
             $texto = trim((string) $m['mensaje']);
             $tipo = (string) ($m['media_type'] ?? 'text');
+            $rol = $m['contesta'] === 'cliente' ? 'cliente' : 'asistente';
+            if ($tipo === 'image' && $rol === 'cliente' && trim((string) ($m['media_path'] ?? '')) !== '') {
+                $lineas[] = ['rol' => $rol, 'texto' => $texto, 'foto' => ['id' => (string) $m['id'], 'ruta' => (string) $m['media_path']]];
+                continue;
+            }
             if ($tipo !== 'text' && $tipo !== '') {
                 $texto = trim('[Envió ' . $this->nombreAdjunto($tipo) . '] ' . $texto);
             }
             if ($texto !== '') {
-                $lineas[] = ['rol' => $m['contesta'] === 'cliente' ? 'cliente' : 'asistente', 'texto' => $texto];
+                $lineas[] = ['rol' => $rol, 'texto' => $texto];
             }
         }
 
         return $lineas;
+    }
+
+    private function enviarFoto(int $idConversacion, string $url, string $pie): bool
+    {
+        $resultado = mensaje()->crearMensajeYEnviarWhatsapp([
+            'id_conversacion' => $idConversacion,
+            'contesta' => 'bot',
+            'media_type' => 'image',
+            'media_url' => $url,
+            'mensaje' => $pie,
+        ]);
+        if (! ($resultado['success'] ?? false)) {
+            log_message('error', '[IA] No se pudo enviar la foto conv=' . $idConversacion . ': ' . ($resultado['error'] ?? 'sin detalle'));
+
+            return false;
+        }
+
+        return true;
     }
 
     private function nombreAdjunto(string $tipo): string

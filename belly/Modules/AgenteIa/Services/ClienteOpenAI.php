@@ -12,48 +12,76 @@ class ClienteOpenAI implements ModeloLenguaje
     /** WhatsApp (Meta) reintenta el aviso si tardamos mucho en contestarle; mejor pasar a una persona que esperar. */
     private const SEGUNDOS = 20;
     private const MAX_TOKENS = 600;
-    private const FUNCION_TRASPASO = 'pasar_a_asesor';
 
-    public function responder(string $apiKey, string $modelo, array $mensajes, float $temperatura): array
+    public function conversar(string $apiKey, string $modelo, array $mensajes, float $temperatura, array $herramientas): array
     {
-        $respuesta = $this->pedir('POST', '/chat/completions', $apiKey, [
+        $cuerpo = [
             'model' => $modelo,
             'messages' => $mensajes,
             'temperature' => $temperatura,
             'max_tokens' => self::MAX_TOKENS,
-            'tools' => [[
-                'type' => 'function',
-                'function' => [
-                    'name' => self::FUNCION_TRASPASO,
-                    'description' => 'Pasa la conversación a una persona del equipo.',
-                    'parameters' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'motivo' => ['type' => 'string', 'description' => 'Por qué se pasa, en pocas palabras.'],
-                            'mensaje_cliente' => ['type' => 'string', 'description' => 'Mensaje corto para avisar al cliente que lo atenderá una persona.'],
-                        ],
-                        'required' => ['motivo'],
-                    ],
-                ],
-            ]],
-            'tool_choice' => 'auto',
-        ]);
-
-        $mensaje = $respuesta['choices'][0]['message'] ?? [];
-        foreach ((array) ($mensaje['tool_calls'] ?? []) as $llamada) {
-            if (($llamada['function']['name'] ?? '') === self::FUNCION_TRASPASO) {
-                $argumentos = json_decode((string) ($llamada['function']['arguments'] ?? '{}'), true) ?: [];
-
-                return [
-                    'texto' => trim((string) ($argumentos['mensaje_cliente'] ?? '')) ?: (trim((string) ($mensaje['content'] ?? '')) ?: null),
-                    'traspaso' => trim((string) ($argumentos['motivo'] ?? 'El asistente pidió ayuda')) ?: 'El asistente pidió ayuda',
-                ];
-            }
+        ];
+        if ($herramientas !== []) {
+            $cuerpo['tools'] = $herramientas;
+            $cuerpo['tool_choice'] = 'auto';
         }
+        $respuesta = $this->pedir('POST', '/chat/completions', $apiKey, $cuerpo);
 
+        $mensaje = (array) ($respuesta['choices'][0]['message'] ?? []);
+        $llamadas = [];
+        foreach ((array) ($mensaje['tool_calls'] ?? []) as $llamada) {
+            $argumentos = json_decode((string) ($llamada['function']['arguments'] ?? '{}'), true);
+            $llamadas[] = [
+                'id' => (string) ($llamada['id'] ?? ''),
+                'nombre' => (string) ($llamada['function']['name'] ?? ''),
+                'argumentos' => is_array($argumentos) ? $argumentos : [],
+            ];
+        }
         $texto = trim((string) ($mensaje['content'] ?? ''));
 
-        return ['texto' => $texto !== '' ? $texto : null, 'traspaso' => null];
+        return [
+            'texto' => $texto !== '' ? $texto : null,
+            'llamadas' => $llamadas,
+            'mensaje' => array_intersect_key($mensaje, array_flip(['role', 'content', 'tool_calls'])) + ['role' => 'assistant'],
+        ];
+    }
+
+    public function leerImagen(string $apiKey, string $modelo, string $imagenDataUrl, array $campos): array
+    {
+        $lista = [];
+        foreach ($campos as $clave => $descripcion) {
+            $lista[] = "- {$clave}: {$descripcion}";
+        }
+        $respuesta = $this->pedir('POST', '/chat/completions', $apiKey, [
+            'model' => $modelo,
+            'temperature' => 0,
+            'max_tokens' => 300,
+            'response_format' => ['type' => 'json_object'],
+            'messages' => [
+                [
+                    'role' => 'system',
+                    'content' => "Lees fotos que envían clientes (documentos, tarjetas de propiedad, etiquetas). Devuelve SOLO un JSON con estas claves:\n"
+                        . implode("\n", $lista)
+                        . "\nCopia cada dato exactamente como se ve. Si un dato no aparece, está cortado, borroso o tienes la menor duda, pon null. Nunca adivines ni completes caracteres.",
+                ],
+                [
+                    'role' => 'user',
+                    'content' => [
+                        ['type' => 'text', 'text' => 'Lee los datos de esta foto.'],
+                        ['type' => 'image_url', 'image_url' => ['url' => $imagenDataUrl, 'detail' => 'high']],
+                    ],
+                ],
+            ],
+        ]);
+
+        $datos = json_decode((string) ($respuesta['choices'][0]['message']['content'] ?? ''), true);
+        $lectura = [];
+        foreach (array_keys($campos) as $clave) {
+            $valor = is_array($datos) && is_scalar($datos[$clave] ?? null) ? trim((string) $datos[$clave]) : '';
+            $lectura[$clave] = $valor !== '' && strtolower($valor) !== 'null' ? $valor : null;
+        }
+
+        return $lectura;
     }
 
     public function verificar(string $apiKey): void

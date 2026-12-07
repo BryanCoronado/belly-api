@@ -20,6 +20,7 @@ class ProductoModel extends Model
         'id_empresa', 'id_familia', 'nombre', 'tipo', 'descripcion', 'resumen', 'codigo', 'marca',
         'precio', 'precio_oferta', 'moneda', 'unidad', 'imagen_url', 'imagenes', 'detalles',
         'variantes', 'etiqueta', 'disponibilidad', 'destacado', 'visible_catalogo', 'orden', 'activo',
+        'stock', 'vende_mayor', 'precio_mayor', 'mayor_desde', 'equivalentes', 'aplica_a',
     ];
     protected bool $allowEmptyInserts = false;
     protected $useTimestamps = true;
@@ -41,6 +42,8 @@ class ProductoModel extends Model
         'imagen_url' => 'permit_empty|max_length[500]',
         'disponibilidad' => 'permit_empty|in_list[disponible,agotado,pedido]',
         'etiqueta' => 'permit_empty|max_length[20]',
+        'precio_mayor' => 'permit_empty|decimal|greater_than_equal_to[0]|less_than[10000000000]',
+        'equivalentes' => 'permit_empty|max_length[500]',
     ];
     protected $validationMessages = [
         'nombre' => [
@@ -77,6 +80,14 @@ class ProductoModel extends Model
         ],
         'unidad' => [
             'max_length' => 'La unidad no puede pasar de 30 letras.',
+        ],
+        'precio_mayor' => [
+            'decimal' => 'El precio por mayor debe ser un número.',
+            'greater_than_equal_to' => 'El precio por mayor no puede ser negativo.',
+            'less_than' => 'El precio por mayor es demasiado grande.',
+        ],
+        'equivalentes' => [
+            'max_length' => 'Los códigos equivalentes no pueden pasar de 500 letras.',
         ],
     ];
 }

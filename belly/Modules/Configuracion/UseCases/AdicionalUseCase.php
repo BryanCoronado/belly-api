@@ -24,6 +24,15 @@ class AdicionalUseCase
         'incluye_agente_ia',
     ];
 
+    /** Topes que solo sirven si el plan trae su módulo: sumar campañas sin envíos masivos no tiene sentido. */
+    public const MODULO_DE_CAMPO = [
+        'max_envios' => 'envios',
+        'max_productos' => 'catalogo',
+        'max_familias' => 'catalogo',
+        'max_equipos' => 'reparto',
+        'max_personas_equipo' => 'reparto',
+    ];
+
     /** @return array<int, array<string, mixed>> */
     public function listar(?string $codigoPais = null): array
     {
@@ -152,8 +161,13 @@ class AdicionalUseCase
         if ($maximo > 0 && $cantidad > $maximo) {
             throw new \DomainException('Puedes sumar hasta ' . $maximo . ' de este adicional.');
         }
-        if ($cantidad > 0 && ! $this->aplica((string) $fila['campo'], cupo()->planBase($idEmpresa))) {
-            throw new \DomainException('Tu plan ya incluye esto sin tope.');
+        $base = cupo()->planBase($idEmpresa);
+        if ($cantidad > 0 && ! empty($base['colaborador'])) {
+            throw new \DomainException('Tu plan Colaborador ya incluye todo, sin límites.');
+        }
+        if ($cantidad > 0 && ! $this->aplica((string) $fila['campo'], $base)) {
+            $modulo = self::MODULO_DE_CAMPO[(string) $fila['campo']] ?? null;
+            throw new \DomainException($modulo !== null && empty($base['modulos'][$modulo]) ? \Belly\Services\ModulosPlan::mensaje($modulo) : 'Tu plan ya incluye esto sin tope.');
         }
 
         $db = db_connect();
@@ -236,8 +250,15 @@ class AdicionalUseCase
     /** @param array<string, mixed> $planBase */
     private function aplica(string $campo, array $planBase): bool
     {
+        if (! empty($planBase['colaborador'])) {
+            return false;
+        }
         if ($campo === 'incluye_agente_ia') {
             return empty($planBase['incluye_agente_ia']);
+        }
+        $modulo = self::MODULO_DE_CAMPO[$campo] ?? null;
+        if ($modulo !== null && empty($planBase['modulos'][$modulo])) {
+            return false;
         }
 
         return (int) ($planBase[$campo] ?? 0) > 0;

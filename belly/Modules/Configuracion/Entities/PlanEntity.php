@@ -23,6 +23,7 @@ class PlanEntity extends Entity
         'max_productos' => 'int',
         'max_familias' => 'int',
         'max_respuestas' => 'int',
+        'colaborador' => 'int',
         'activo' => 'int',
         'orden' => 'int',
     ];

@@ -28,7 +28,7 @@ class PagoUseCase
         $cambio = new \Belly\Services\CambioMoneda();
         $adicionales = new AdicionalUseCase();
         $moneda = (string) ($base['moneda'] ?? 'PEN');
-        $total = (float) ($base['precio_mensual'] ?? 0) + $adicionales->montoMensual($id, $moneda, $cambio);
+        $total = empty($base['colaborador']) ? (float) ($base['precio_mensual'] ?? 0) + $adicionales->montoMensual($id, $moneda, $cambio) : 0.0;
         $monedaLocal = $cambio->monedaDeEmpresa($id);
         $totalLocal = $cambio->convertir($total, $moneda, $monedaLocal);
 

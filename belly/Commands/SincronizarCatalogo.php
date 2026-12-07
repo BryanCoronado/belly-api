@@ -39,6 +39,7 @@ class SincronizarCatalogo extends BaseCommand
         }
 
         $this->retirarObsoletos($db);
+        $heredados = $this->heredarPermisos($db, $ahora);
         $padres = $this->completarPadres($db, $ahora);
         $soloAdmin = $this->quitarSoloAdmin($db);
 
@@ -50,7 +51,7 @@ class SincronizarCatalogo extends BaseCommand
         }
 
         CLI::write('Catálogo sincronizado.', 'green');
-        CLI::write("Permisos padre agregados a roles: {$padres}. Permisos de administrador quitados a roles comunes: {$soloAdmin}.");
+        CLI::write("Permisos copiados de módulos viejos: {$heredados}. Permisos padre agregados a roles: {$padres}. Permisos de administrador quitados a roles comunes: {$soloAdmin}.");
 
         return EXIT_SUCCESS;
     }
@@ -80,6 +81,46 @@ class SincronizarCatalogo extends BaseCommand
         }
         $db->table('modulo')->whereIn('id_permiso', $permisos)->delete();
         $db->table('permiso')->whereIn('id', $permisos)->delete();
+    }
+
+    /**
+     * Citas y recordatorios tenían el permiso de Chat y Envíos. Quien ya los tenía sigue viéndolos.
+     *
+     * @var array<int, int> permiso nuevo → permiso viejo
+     */
+    private const HEREDA_DE = [51 => 6, 52 => 48];
+
+    private function heredarPermisos(BaseConnection $db, string $ahora): int
+    {
+        $agregados = 0;
+        foreach (self::HEREDA_DE as $nuevo => $viejo) {
+            $faltantes = $db->query(
+                'SELECT DISTINCT r.id_grupo_usuario, r.id_grupo_usuario_rol, r.acc_lectura, r.acc_crear, r.acc_actualizar, r.acc_eliminar
+                   FROM grupo_usuario_permiso_rol r
+                   LEFT JOIN grupo_usuario_permiso_rol n
+                          ON n.id_grupo_usuario = r.id_grupo_usuario
+                         AND n.id_grupo_usuario_rol = r.id_grupo_usuario_rol
+                         AND n.id_permiso = ?
+                  WHERE r.id_permiso = ? AND r.deleted_at IS NULL AND n.id_permiso IS NULL',
+                [$nuevo, $viejo]
+            )->getResultArray();
+            foreach ($faltantes as $fila) {
+                $db->table('grupo_usuario_permiso_rol')->insert([
+                    'id_grupo_usuario' => $fila['id_grupo_usuario'],
+                    'id_grupo_usuario_rol' => $fila['id_grupo_usuario_rol'],
+                    'id_permiso' => $nuevo,
+                    'acc_lectura' => $fila['acc_lectura'],
+                    'acc_crear' => $fila['acc_crear'],
+                    'acc_actualizar' => $fila['acc_actualizar'],
+                    'acc_eliminar' => $fila['acc_eliminar'],
+                    'activo' => 1,
+                    'created_at' => $ahora,
+                ]);
+                $agregados++;
+            }
+        }
+
+        return $agregados;
     }
 
     /** Si un rol tiene un subpermiso, también debe tener acceso a su módulo padre. */

@@ -16,7 +16,12 @@ use Belly\AgenteIa\UseCases\AgenteIaUseCase;
 use Belly\AgenteIa\UseCases\BaseReferenciasUseCase;
 use Belly\Catalogo\UseCases\ImportarCatalogoUseCase;
 use Belly\Catalogo\UseCases\ProductoUseCase;
+use Belly\Configuracion\UseCases\PagoUseCase;
+use Belly\Configuracion\UseCases\PlanUseCase;
+use Belly\Services\Autorizacion;
 use Belly\Services\ContextoEmpresa;
+use Belly\Services\EstadoCuenta;
+use Belly\Services\ModulosPlan;
 use Belly\Services\HojaCalculo;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
@@ -35,6 +40,7 @@ class AutopruebaAgenteIa extends BaseCommand
     protected $options = ['--empresa' => 'Empresa donde correr la prueba (por defecto la primera).'];
 
     private int $bien = 0;
+    private ?int $empresaPlanes = null;
     /** @var list<string> */
     private array $fallas = [];
 
@@ -54,10 +60,15 @@ class AutopruebaAgenteIa extends BaseCommand
         $db->transBegin();
         try {
             ContextoEmpresa::ejecutarComo($idEmpresa, fn () => $this->conversaciones($idEmpresa));
+            $this->planes();
         } catch (\Throwable $e) {
             $this->fallas[] = 'Excepción: ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine();
         } finally {
             $db->transRollback();
+            if ($this->empresaPlanes !== null) {
+                EstadoCuenta::olvidar($this->empresaPlanes);
+                cache()->delete('suscripciones_bloqueadas');
+            }
         }
 
         CLI::newLine();
@@ -67,6 +78,58 @@ class AutopruebaAgenteIa extends BaseCommand
         CLI::write("Correctas: {$this->bien} · Fallidas: " . count($this->fallas), $this->fallas === [] ? 'green' : 'red');
 
         return $this->fallas === [] ? EXIT_SUCCESS : EXIT_ERROR;
+    }
+
+    // ───────────── planes ─────────────
+
+    /** Módulos coherentes y plan colaborador, con una empresa que no sea la del dueño. */
+    private function planes(): void
+    {
+        CLI::newLine();
+        CLI::write('Planes', 'yellow');
+
+        $soloIa = ModulosPlan::normalizar(['ia' => true]);
+        $this->ok($soloIa['ia'] && $soloIa['reparto'], 'un plan con IA siempre trae el reparto');
+        $this->ok(ModulosPlan::normalizar(['catalogo', 'ia'])['reparto'], 'también si los módulos vienen como lista');
+        $negocio = ModulosPlan::deFila(['clave' => 'base', 'modulos' => null, 'incluye_agente_ia' => 1]);
+        $this->ok($negocio['ia'] && $negocio['reparto'] && ! $negocio['envios'], 'plan viejo con «incluye IA»: suma IA y reparto, nada más');
+        $this->ok(ModulosPlan::deFila(['clave' => 'base', 'colaborador' => 1]) === ModulosPlan::todos(), 'colaborador trae todos los módulos');
+
+        $db = db_connect();
+        $colaborador = $db->table('plan')->where('colaborador', 1)->where('deleted_at', null)->get()->getRowArray();
+        $this->ok($colaborador !== null, 'existe el plan colaborador');
+        $negocioFila = $db->table('plan')->where('clave', 'base')->where('deleted_at', null)->get()->getRowArray();
+        $this->ok($negocioFila !== null && ! ModulosPlan::deFila($negocioFila)['reparto'], 'Negocio sigue sin reparto');
+        $publicos = array_column((new PlanUseCase())->catalogoActivo(), 'clave');
+        $this->ok(! in_array('colaborador', $publicos, true), 'colaborador no se ofrece en Membresía ni al registrarse');
+
+        $empresa = null;
+        foreach ($db->table('empresa')->select('id')->where('deleted_at', null)->orderBy('id')->get()->getResultArray() as $fila) {
+            if (! Autorizacion::esEmpresaDueño((int) $fila['id'])) {
+                $empresa = (int) $fila['id'];
+                break;
+            }
+        }
+        if ($colaborador === null || $negocioFila === null || $empresa === null) {
+            return;
+        }
+
+        $db->table('empresa')->where('id', $empresa)->update(['id_plan' => $negocioFila['id'], 'plan' => 'base']);
+        $this->ok(! ModulosPlan::permite($empresa, 'reparto') && ! ModulosPlan::permite($empresa, 'ia'), 'en Negocio no hay IA ni reparto');
+        if ($db->tableExists('adicional') && $db->tableExists('empresa_adicional')) {
+            $db->table('adicional')->insert(['clave' => 'prueba-ia-autoprueba', 'nombre' => 'IA', 'campo' => 'incluye_agente_ia', 'cantidad' => 1, 'precio_mensual' => 50, 'moneda' => 'PEN', 'maximo' => 1, 'activo' => 1, 'orden' => 0]);
+            $db->table('empresa_adicional')->insert(['id_empresa' => $empresa, 'id_adicional' => $db->insertID(), 'cantidad' => 1]);
+            $this->ok(ModulosPlan::permite($empresa, 'ia') && ModulosPlan::permite($empresa, 'reparto'), 'con el adicional de IA también se abre el reparto');
+        }
+
+        $this->empresaPlanes = $empresa;
+        $db->table('empresa')->where('id', $empresa)->update(['id_plan' => $colaborador['id'], 'plan' => 'colaborador']);
+        (new PagoUseCase())->asegurarCargoMes($empresa, cupo()->planBase($empresa));
+        $plan = cupo()->deEmpresa($empresa);
+        $topes = array_filter($plan, static fn ($v, $k): bool => str_starts_with((string) $k, 'max_') && (int) $v !== 0, ARRAY_FILTER_USE_BOTH);
+        $this->ok($plan['modulos'] === ModulosPlan::todos() && $topes === [], 'colaborador: todos los módulos y ningún tope');
+        $this->ok(! $db->tableExists('suscripcion') || ($db->table('suscripcion')->where('id_empresa', $empresa)->get()->getRowArray()['estado'] ?? 'activa') === 'activa', 'colaborador: la cuenta queda activa');
+        $this->ok($db->table('pago')->where('id_empresa', $empresa)->whereIn('estado', ['pendiente', 'vencido'])->countAllResults() === 0, 'colaborador: no queda nada por pagar (ni el adicional)');
     }
 
     // ───────────── reglas puras ─────────────
@@ -245,7 +308,7 @@ class AutopruebaAgenteIa extends BaseCommand
         ]);
         $r = $this->responder($modelo, $idEmpresa, $agente, [['rol' => 'cliente', 'texto' => 'tienes radiador?']]);
         $res = $this->resultados($modelo);
-        $this->ok(($res[0]['resultados'] ?? null) === [] && str_contains($res[0]['indicacion'], 'No lo tengo registrado'), 'sin resultados indica la frase y pasar a vendedor');
+        $this->ok(($res[0]['resultados'] ?? null) === [] && str_contains($res[0]['indicacion'], $repuestos['mensaje_sin_resultado']), 'sin resultados indica la frase y pasar a una persona');
         $this->ok($r['texto'] === $repuestos['mensaje_sin_resultado'] && $r['traspaso'] !== null, 'el cliente recibe la frase y pasa a vendedor');
 
         CLI::write('Repuestos: foto de la tarjeta de propiedad', 'yellow');

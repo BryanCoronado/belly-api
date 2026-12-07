@@ -10,6 +10,9 @@ use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\ClienteOpenAI;
 use Belly\AgenteIa\Services\RepositorioHerramientas;
 use Belly\AgenteIa\Services\RespondedorIa;
+use Belly\Reparto\Domain\NodosReparto;
+use Belly\Reparto\Services\RepartoRepositorio;
+use Belly\Services\ModulosPlan;
 use DomainException;
 
 /** Configuración de los asistentes de IA de la empresa: la conexión con OpenAI, cada agente y lo que sabe. */
@@ -41,19 +44,56 @@ class AgenteIaUseCase
     {
         $idEmpresa = $this->idEmpresa();
         $hoy = $this->repositorio->atendidosHoy($idEmpresa);
+        $lista = $this->repositorio->agentes($idEmpresa);
+        $reparto = $this->usoEnReparto($idEmpresa, $lista);
         $agentes = array_map(fn (array $a): array => $a + [
             'conocimientos' => count($this->repositorio->conocimiento($a['id'])),
             'atendidos_hoy' => $hoy[$a['id']] ?? 0,
-        ], $this->repositorio->agentes($idEmpresa));
+            'en_reparto' => $reparto['agentes'][$a['id']] ?? 'no',
+        ], $lista);
 
         return [
             'conexion' => $this->conexionVisible($idEmpresa),
+            'reparto_en_plan' => $reparto['en_plan'],
             'agentes' => $agentes,
             'modelos' => Indicaciones::MODELOS,
             'tonos' => array_keys(Indicaciones::TONOS),
             'plantillas' => ConfigHerramientas::plantillas(),
             'pendientes' => (new RepositorioHerramientas())->contarPendientes($idEmpresa),
         ];
+    }
+
+    /**
+     * Si cada asistente recibe chats: «conectado» (un paso del reparto lo usa y le llega una flecha),
+     * «suelto» (está en el lienzo pero ningún camino llega a él), «todos» (el plan no tiene reparto
+     * y es el asistente que atiende los chats nuevos) o «no».
+     *
+     * @param list<array<string, mixed>> $agentes
+     * @return array{en_plan: bool, agentes: array<int, string>}
+     */
+    private function usoEnReparto(int $idEmpresa, array $agentes): array
+    {
+        $uso = [];
+        if (! ModulosPlan::permite($idEmpresa, 'reparto')) {
+            $activos = array_filter($agentes, static fn (array $a): bool => (bool) $a['activo']);
+            if ($activos !== [] && ModulosPlan::permite($idEmpresa, 'ia')) {
+                $uso[min(array_column($activos, 'id'))] = 'todos';
+            }
+
+            return ['en_plan' => false, 'agentes' => $uso];
+        }
+
+        $definicion = (new RepartoRepositorio())->definicion($idEmpresa);
+        $conEntrada = array_flip(array_map(static fn (array $c): string => (string) ($c['hacia'] ?? ''), $definicion['conexiones'] ?? []));
+        foreach ($definicion['nodos'] ?? [] as $nodo) {
+            $id = (int) ($nodo['datos']['id_agente'] ?? 0);
+            if (($nodo['tipo'] ?? '') !== NodosReparto::AGENTE_IA || $id <= 0) {
+                continue;
+            }
+            $uso[$id] = isset($conEntrada[(string) $nodo['id']]) || ($uso[$id] ?? '') === 'conectado' ? 'conectado' : 'suelto';
+        }
+
+        return ['en_plan' => true, 'agentes' => $uso];
     }
 
     /** @return array{conectada: bool, pista: ?string, verificada_at: ?string} */

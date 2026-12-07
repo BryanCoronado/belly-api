@@ -16,19 +16,18 @@ class CupoPlan
         $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
         $plan = $this->planBase($id);
 
-        foreach ((new \Belly\Configuracion\UseCases\AdicionalUseCase())->extras($id) as $campo => $unidades) {
-            if ($campo === 'incluye_agente_ia') {
-                $plan['incluye_agente_ia'] = $plan['incluye_agente_ia'] || $unidades > 0;
-            } elseif ((int) ($plan[$campo] ?? 0) > 0) {
-                $plan[$campo] = (int) $plan[$campo] + $unidades;
+        if (! $plan['colaborador']) {
+            foreach ((new \Belly\Configuracion\UseCases\AdicionalUseCase())->extras($id) as $campo => $unidades) {
+                if ($campo === 'incluye_agente_ia') {
+                    $plan['modulos']['ia'] = $plan['modulos']['ia'] || $unidades > 0;
+                } elseif ((int) ($plan[$campo] ?? 0) > 0) {
+                    $plan[$campo] = (int) $plan[$campo] + $unidades;
+                }
             }
         }
 
-        if (Autorizacion::esEmpresaDueño($id)) {
-            $plan['modulos'] = ModulosPlan::todos();
-        } else {
-            $plan['modulos']['ia'] = (bool) $plan['incluye_agente_ia'];
-        }
+        $plan['modulos'] = Autorizacion::esEmpresaDueño($id) ? ModulosPlan::todos() : ModulosPlan::coherente($plan['modulos']);
+        $plan['incluye_agente_ia'] = $plan['modulos']['ia'];
 
         return $plan;
     }
@@ -41,7 +40,7 @@ class CupoPlan
         return $this->presentar($this->planDe($id));
     }
 
-    /** @return array{plan: array<string, mixed>, uso: array<string, int>} */
+    /** @return array{plan: array<string, mixed>, uso: array<string, int>, desde: array<string, string>} */
     public function resumen(?int $idEmpresa = null): array
     {
         $id = $idEmpresa ?? (int) (id_empresa_sesion() ?? 0);
@@ -49,6 +48,7 @@ class CupoPlan
         return [
             'plan' => $this->deEmpresa($id),
             'uso' => $this->uso($id),
+            'desde' => ModulosPlan::desde(),
         ];
     }
 
@@ -209,7 +209,7 @@ class CupoPlan
     }
 
     /** @return array<string, mixed> */
-    private function presentar(?PlanEntity $plan): array
+    public function presentar(?PlanEntity $plan): array
     {
         if ($plan === null) {
             return [
@@ -234,12 +234,20 @@ class CupoPlan
                 'incluye_agente_ia' => false,
                 'incluye' => self::incluye(false),
                 'modulos' => ModulosPlan::deClave('gratis'),
+                'colaborador' => false,
             ];
         }
 
-        $ia = (int) $plan->incluye_agente_ia === 1;
+        $colaborador = (int) ($plan->colaborador ?? 0) === 1;
+        $modulos = ModulosPlan::deFila([
+            'clave' => $plan->clave,
+            'modulos' => $plan->modulos ?? null,
+            'incluye_agente_ia' => $plan->incluye_agente_ia,
+            'colaborador' => $colaborador ? 1 : 0,
+        ]);
+        $ia = $modulos['ia'];
 
-        return [
+        $datos = [
             'id' => (int) $plan->id,
             'clave' => (string) $plan->clave,
             'nombre' => (string) $plan->nombre,
@@ -260,8 +268,23 @@ class CupoPlan
             'dias_prueba' => (int) ($plan->dias_prueba ?? 6),
             'incluye_agente_ia' => $ia,
             'incluye' => self::lineas($plan->incluye ?? null, $ia),
-            'modulos' => ModulosPlan::deClave((string) $plan->clave),
+            'modulos' => $modulos,
+            'colaborador' => $colaborador,
         ];
+
+        return $colaborador ? self::sinLimites($datos) : $datos;
+    }
+
+    /** Colaborador: todo incluido, sin topes, sin prueba y sin cobro, aunque alguien edite la fila. @param array<string, mixed> $plan */
+    public static function sinLimites(array $plan): array
+    {
+        foreach (array_keys($plan) as $campo) {
+            if (str_starts_with($campo, 'max_')) {
+                $plan[$campo] = 0;
+            }
+        }
+
+        return array_merge($plan, ['precio_mensual' => 0.0, 'dias_prueba' => 0, 'incluye_agente_ia' => true, 'modulos' => ModulosPlan::todos()]);
     }
 
     /** @return list<string> */

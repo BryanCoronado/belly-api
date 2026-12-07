@@ -33,6 +33,8 @@ class PlanModel extends Model
         'max_familias',
         'max_respuestas',
         'incluye',
+        'modulos',
+        'colaborador',
         'activo',
         'orden',
     ];

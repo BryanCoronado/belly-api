@@ -14,9 +14,9 @@ final class ConfigHerramientas
     /** texto = cualquier cosa · numero = año, talla numérica… · placa y vin se validan con su formato. */
     public const FORMATOS = ['texto', 'numero', 'placa', 'vin'];
 
-    private const MENSAJE_SIN_RESULTADO = 'No lo tengo registrado, te paso con un vendedor.';
-    private const MENSAJE_SOLO_MENOR = 'Ese producto por ahora solo lo vendo por menor, te paso con un vendedor.';
-    private const MENSAJE_COMPRA = 'Perfecto, te paso con un vendedor para confirmar pago y envío.';
+    private const MENSAJE_SIN_RESULTADO = 'No lo encuentro en lo que tengo registrado, te paso con una persona de nuestro equipo.';
+    private const MENSAJE_SOLO_MENOR = 'Ese producto solo lo vendemos por unidad, te paso con una persona para cotizarte por cantidad.';
+    private const MENSAJE_COMPRA = 'Perfecto, te paso con una persona de nuestro equipo para confirmar el pago y la entrega.';
 
     /** @return array<string, mixed> */
     public static function porDefecto(): array
@@ -46,9 +46,19 @@ final class ConfigHerramientas
         $base = ['activo' => true] + self::porDefecto();
 
         return [
+            'tienda' => [
+                'nombre' => 'Tienda',
+                'descripcion' => 'Busca productos, envía sus fotos y dice el precio. Sirve para casi cualquier negocio que vende productos.',
+                'config' => array_merge($base, ['venta_mayor' => true]),
+            ],
+            'servicios' => [
+                'nombre' => 'Servicios',
+                'descripcion' => 'Explica tus servicios y precios, y pasa a una persona para agendar o cerrar la venta.',
+                'config' => array_merge($base, ['enviar_fotos' => false]),
+            ],
             'repuestos' => [
-                'nombre' => 'Repuestos de vehículos',
-                'descripcion' => 'Identifica el vehículo por placa, VIN, foto de la tarjeta o marca/modelo/año y cotiza lo que le queda.',
+                'nombre' => 'Productos que dependen del cliente',
+                'descripcion' => 'Primero pide un dato del cliente (por ejemplo placa, modelo o talla) y solo ofrece lo que le corresponde. Ejemplo: repuestos de vehículos.',
                 'config' => array_merge($base, [
                     'campos' => [
                         ['clave' => 'placa', 'etiqueta' => 'Placa', 'tipo' => 'identificador', 'formato' => 'placa', 'prefijo' => null],
@@ -63,16 +73,6 @@ final class ConfigHerramientas
                     'registrar_faltantes' => true,
                     'nombre_faltantes' => 'Placas nuevas por registrar',
                 ]),
-            ],
-            'tienda' => [
-                'nombre' => 'Tienda',
-                'descripcion' => 'Busca en tu catálogo, envía fotos y dice si hay disponible. Puedes pedir datos como talla o color.',
-                'config' => array_merge($base, ['venta_mayor' => true]),
-            ],
-            'servicios' => [
-                'nombre' => 'Servicios',
-                'descripcion' => 'Responde con tus servicios y precios, y pasa a una persona para agendar o cerrar.',
-                'config' => array_merge($base, ['enviar_fotos' => false]),
             ],
         ];
     }

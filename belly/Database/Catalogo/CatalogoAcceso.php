@@ -60,6 +60,10 @@ final class CatalogoAcceso
             self::permiso(48, self::ATENCION, null, 'mod_envios_masivos_access', 'Envíos masivos', 'Mandar mensajes y plantillas de WhatsApp a muchos clientes a la vez.', wa: true, orden: 35),
 
             self::permiso(11, self::ATENCION, null, 'mod_asesores_access', 'Asesores', 'Ver y crear a las personas que atienden los chats.', admin: true, orden: 40),
+            self::permiso(53, self::ATENCION, 11, 'mod_reparto_access', 'Reparto de chats', 'Lienzo que decide quién atiende cada chat: un asesor, un flujo o el asistente IA.', admin: true, orden: 41),
+
+            self::permiso(51, self::ATENCION, null, 'mod_citas_access', 'Citas', 'Agenda de citas con los clientes.', orden: 50),
+            self::permiso(52, self::ATENCION, null, 'mod_recordatorios_access', 'Recordatorios', 'Avisos programados para el equipo o el cliente.', orden: 51),
 
             self::permiso(46, self::ATENCION, null, 'mod_flujos_access', 'Respuestas automáticas', 'Armar el asistente automático de WhatsApp con botones y respuestas.', wa: true, admin: true, orden: 55),
             self::permiso(47, self::ATENCION, null, 'mod_agente_ia_access', 'Asistente IA', 'Asistentes con inteligencia artificial que atienden WhatsApp.', admin: true, orden: 56),
@@ -87,9 +91,9 @@ final class CatalogoAcceso
             self::modulo(26, 32, self::ATENCION, 5, 'Todos los clientes', 'mod_leads_clientes', '/leads/clientes', 'people', 1),
             self::modulo(25, 31, self::ATENCION, 5, 'Lista negra', 'mod_leads_lista_negra', '/leads/lista-negra', 'person', 2),
 
-            self::modulo(44, self::ID_PERMISO_CHAT, self::ATENCION, null, 'Citas', 'mod_citas', '/citas', 'calendar', 3),
+            self::modulo(44, 51, self::ATENCION, null, 'Citas', 'mod_citas', '/citas', 'calendar', 3),
             self::modulo(40, 48, self::ATENCION, null, 'Envíos masivos', 'mod_envios_masivos', '/envios', 'send', 4),
-            self::modulo(43, 48, self::ATENCION, null, 'Recordatorios', 'mod_recordatorios', '/recordatorios', 'clock', 5),
+            self::modulo(43, 52, self::ATENCION, null, 'Recordatorios', 'mod_recordatorios', '/recordatorios', 'clock', 5),
 
             self::modulo(11, 11, self::ATENCION, null, 'Asesores', 'mod_asesores', '/asesores', 'person_alt', 6),
 

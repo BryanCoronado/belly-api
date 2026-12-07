@@ -5,6 +5,9 @@ namespace Belly\Services;
 /**
  * Lo que cada plan puede usar de verdad. Los cupos (chats, personas, números)
  * los sigue midiendo CupoPlan; aquí va lo que el plan incluye o no incluye.
+ *
+ * Cada plan guarda sus módulos en plan.modulos (JSON). Si un plan viejo aún no los tiene,
+ * se usan los de su clave. Los módulos siempre se devuelven coherentes (ver REQUIERE).
  */
 class ModulosPlan
 {
@@ -22,55 +25,127 @@ class ModulosPlan
         'ia' => 'ia',
     ];
 
-    /** @var array<string, array{0: string, 1: string}> qué es, y desde qué plan */
-    private const TEXTO = [
-        'catalogo' => ['el catálogo', 'Negocio'],
-        'citas' => ['las citas', 'Negocio'],
-        'recordatorios' => ['los recordatorios', 'Negocio'],
-        'lista_negra' => ['la lista negra', 'Negocio'],
-        'app' => ['la app del asesor', 'Negocio'],
-        'reparto' => ['el reparto automático', 'Equipo'],
-        'supervision' => ['la supervisión', 'Equipo'],
-        'envios' => ['los envíos masivos', 'Equipo'],
-        'dashboard' => ['el dashboard', 'Equipo'],
-        'ia' => ['el asistente IA', 'Equipo'],
+    /** @var array<string, string> */
+    private const NOMBRE = [
+        'catalogo' => 'el catálogo',
+        'citas' => 'las citas',
+        'recordatorios' => 'los recordatorios',
+        'lista_negra' => 'la lista negra',
+        'app' => 'la app del asesor',
+        'reparto' => 'el reparto automático',
+        'supervision' => 'la supervisión',
+        'envios' => 'los envíos masivos',
+        'dashboard' => 'el dashboard',
+        'ia' => 'el asistente IA',
     ];
 
-    /** @return array<string, bool> */
+    /**
+     * Módulos que no funcionan solos. El asistente IA atiende según el reparto (cuándo entra y a quién
+     * pasa el chat), así que un plan con IA siempre trae el reparto.
+     *
+     * @var array<string, list<string>>
+     */
+    public const REQUIERE = [
+        'ia' => ['reparto'],
+    ];
+
+    /** @var array<string, list<string>> */
+    private const POR_CLAVE = [
+        'gratis' => ['catalogo', 'citas', 'recordatorios'],
+        'base' => ['catalogo', 'citas', 'recordatorios', 'lista_negra', 'app'],
+    ];
+
+    /** @var array<string, string>|null */
+    private static ?array $desde = null;
+
+    /** @return list<string> */
+    public static function lista(): array
+    {
+        return array_keys(self::NOMBRE);
+    }
+
+    /** Módulos de siempre según la clave del plan (para planes que aún no guardan los suyos). @return array<string, bool> */
     public static function deClave(string $clave): array
     {
-        $modulos = array_fill_keys(array_keys(self::TEXTO), false);
         $clave = strtolower(trim($clave));
-
-        if ($clave === 'gratis') {
-            foreach (['catalogo', 'citas', 'recordatorios'] as $modulo) {
-                $modulos[$modulo] = true;
-            }
-
-            return $modulos;
+        if (in_array($clave, ['pro', 'empresa', 'colaborador'], true)) {
+            return self::todos();
         }
 
-        foreach (['catalogo', 'citas', 'recordatorios', 'lista_negra', 'app'] as $modulo) {
-            $modulos[$modulo] = true;
+        return self::conLista(self::POR_CLAVE[$clave] ?? self::POR_CLAVE['base']);
+    }
+
+    /** @return array<string, bool> */
+    public static function todos(): array
+    {
+        return array_fill_keys(self::lista(), true);
+    }
+
+    /**
+     * Módulos guardados (JSON, lista de claves o mapa clave => bool) → mapa completo y coherente.
+     *
+     * @return array<string, bool>
+     */
+    public static function normalizar(mixed $valor): array
+    {
+        if (is_string($valor)) {
+            $valor = json_decode($valor, true);
         }
-        if (in_array($clave, ['pro', 'empresa'], true)) {
-            foreach (['reparto', 'supervision', 'envios', 'dashboard', 'ia'] as $modulo) {
-                $modulos[$modulo] = true;
+        if (! is_array($valor)) {
+            return self::conLista([]);
+        }
+        if (array_is_list($valor)) {
+            return self::coherente(self::conLista(array_map('strval', $valor)));
+        }
+
+        $modulos = [];
+        foreach (self::lista() as $modulo) {
+            $modulos[$modulo] = filter_var($valor[$modulo] ?? false, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return self::coherente($modulos);
+    }
+
+    /**
+     * Módulos de una fila de plan: colaborador = todos; si guardó los suyos, esos; si no, los de su clave
+     * más la IA según incluye_agente_ia.
+     *
+     * @param array<string, mixed> $fila
+     * @return array<string, bool>
+     */
+    public static function deFila(array $fila): array
+    {
+        if ((int) ($fila['colaborador'] ?? 0) === 1) {
+            return self::todos();
+        }
+        $guardados = $fila['modulos'] ?? null;
+        if (is_string($guardados) && trim($guardados) !== '' || is_array($guardados)) {
+            return self::normalizar($guardados);
+        }
+
+        $modulos = self::deClave((string) ($fila['clave'] ?? ''));
+        $modulos['ia'] = (int) ($fila['incluye_agente_ia'] ?? 0) === 1 || $modulos['ia'];
+
+        return self::coherente($modulos);
+    }
+
+    /** @param array<string, bool> $modulos @return array<string, bool> */
+    public static function coherente(array $modulos): array
+    {
+        foreach (self::REQUIERE as $modulo => $necesita) {
+            if (! empty($modulos[$modulo])) {
+                foreach ($necesita as $otro) {
+                    $modulos[$otro] = true;
+                }
             }
         }
 
         return $modulos;
     }
 
-    /** @return array<string, bool> */
-    public static function todos(): array
-    {
-        return array_fill_keys(array_keys(self::TEXTO), true);
-    }
-
     public static function permite(int $idEmpresa, string $modulo): bool
     {
-        if ($idEmpresa <= 0 || ! isset(self::TEXTO[$modulo])) {
+        if ($idEmpresa <= 0 || ! isset(self::NOMBRE[$modulo])) {
             return false;
         }
 
@@ -101,11 +176,55 @@ class ModulosPlan
 
     public static function mensaje(string $modulo): string
     {
-        [$que, $plan] = self::TEXTO[$modulo] ?? ['esta parte', 'un plan superior'];
+        $que = self::NOMBRE[$modulo] ?? 'esta parte';
+        $plan = self::desde()[$modulo] ?? null;
+        $donde = $plan !== null ? ' Está desde el plan ' . $plan . '.' : '';
         if ($modulo === 'ia') {
-            return 'Tu plan no incluye ' . $que . '. Está en el plan ' . $plan . ', o lo agregas en Membresía.';
+            $donde .= ' También puedes agregarlo en Membresía.';
         }
 
-        return 'Tu plan no incluye ' . $que . '. Está en el plan ' . $plan . '.';
+        return 'Tu plan no incluye ' . $que . '.' . $donde;
+    }
+
+    /**
+     * Desde qué plan (el más barato que se ofrece) viene cada módulo, para decirlo en los avisos.
+     *
+     * @return array<string, string>
+     */
+    public static function desde(): array
+    {
+        if (self::$desde !== null) {
+            return self::$desde;
+        }
+        $db = db_connect();
+        if (! $db->tableExists('plan')) {
+            return self::$desde = [];
+        }
+
+        $consulta = $db->table('plan')->where('deleted_at', null)->where('activo', 1)->orderBy('orden', 'ASC')->orderBy('precio_mensual', 'ASC');
+        if ($db->fieldExists('colaborador', 'plan')) {
+            $consulta->where('colaborador', 0);
+        }
+        $desde = [];
+        foreach ($consulta->get()->getResultArray() as $fila) {
+            foreach (self::deFila($fila) as $modulo => $incluye) {
+                if ($incluye && ! isset($desde[$modulo])) {
+                    $desde[$modulo] = (string) $fila['nombre'];
+                }
+            }
+        }
+
+        return self::$desde = $desde;
+    }
+
+    /** @param list<string> $incluidos @return array<string, bool> */
+    private static function conLista(array $incluidos): array
+    {
+        $modulos = [];
+        foreach (self::lista() as $modulo) {
+            $modulos[$modulo] = in_array($modulo, $incluidos, true);
+        }
+
+        return $modulos;
     }
 }

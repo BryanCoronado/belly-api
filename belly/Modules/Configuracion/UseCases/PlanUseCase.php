@@ -5,6 +5,8 @@ namespace Belly\Configuracion\UseCases;
 use Belly\Configuracion\Entities\PlanEntity;
 use Belly\Configuracion\Models\PlanModel;
 use Belly\Services\Autorizacion;
+use Belly\Services\CupoPlan;
+use Belly\Services\ModulosPlan;
 
 class PlanUseCase
 {
@@ -28,15 +30,13 @@ class PlanUseCase
     /** Planes activos, para que la empresa los vea en Membresía. */
     public function catalogoActivo(): array
     {
-        $filas = (new PlanModel())->where('activo', 1)->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
-
-        return array_map(fn (PlanEntity $plan) => $this->presentar($plan), $filas);
+        return array_map(fn (PlanEntity $plan) => $this->presentar($plan), $this->publicos());
     }
 
     /** Planes que se pueden elegir al crear la cuenta, con el precio del país. */
     public function catalogoRegistro(?string $codigoPais = null): array
     {
-        $filas = (new PlanModel())->where('activo', 1)->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
+        $filas = $this->publicos();
         $cambio = new \Belly\Services\CambioMoneda();
         $codigo = trim((string) $codigoPais);
 
@@ -81,8 +81,30 @@ class PlanUseCase
         $plan->max_flujos = max(0, (int) ($datos['max_flujos'] ?? 0));
         $plan->max_envios = max(0, (int) ($datos['max_envios'] ?? 0));
         $plan->max_numeros = max(0, (int) ($datos['max_numeros'] ?? 1));
-        $plan->incluye_agente_ia = filter_var($datos['incluye_agente_ia'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
-        if (db_connect()->fieldExists('dias_prueba', 'plan')) {
+
+        $db = db_connect();
+        if (array_key_exists('modulos', $datos)) {
+            $modulos = ModulosPlan::normalizar($datos['modulos']);
+        } else {
+            $modulos = ModulosPlan::deFila(['clave' => $clave, 'modulos' => $plan->modulos ?? null, 'incluye_agente_ia' => $plan->incluye_agente_ia ?? 0]);
+            if (array_key_exists('incluye_agente_ia', $datos)) {
+                $modulos = ModulosPlan::coherente(['ia' => filter_var($datos['incluye_agente_ia'], FILTER_VALIDATE_BOOLEAN)] + $modulos);
+            }
+        }
+        $colaborador = $db->fieldExists('colaborador', 'plan')
+            && filter_var($datos['colaborador'] ?? ($plan->colaborador ?? false), FILTER_VALIDATE_BOOLEAN);
+        if ($colaborador) {
+            $modulos = ModulosPlan::todos();
+        }
+        if ($db->fieldExists('modulos', 'plan')) {
+            $plan->modulos = json_encode($modulos);
+        }
+        if ($db->fieldExists('colaborador', 'plan')) {
+            $plan->colaborador = $colaborador ? 1 : 0;
+        }
+        $plan->incluye_agente_ia = $modulos['ia'] ? 1 : 0;
+
+        if ($db->fieldExists('dias_prueba', 'plan')) {
             $plan->dias_prueba = max(0, (int) ($datos['dias_prueba'] ?? 6));
             $plan->max_plantillas = max(0, (int) ($datos['max_plantillas'] ?? 0));
             $plan->max_productos = max(0, (int) ($datos['max_productos'] ?? 0));
@@ -94,6 +116,16 @@ class PlanUseCase
         }
         $plan->activo = filter_var($datos['activo'] ?? true, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
         $plan->orden = (int) ($datos['orden'] ?? 0);
+        if ($colaborador) {
+            $campos = ['max_conversaciones', 'max_equipos', 'max_personas_equipo', 'max_personas', 'max_flujos', 'max_envios', 'max_numeros'];
+            if ($db->fieldExists('dias_prueba', 'plan')) {
+                array_push($campos, 'dias_prueba', 'max_plantillas', 'max_productos', 'max_familias', 'max_respuestas');
+            }
+            foreach ($campos as $campo) {
+                $plan->{$campo} = 0;
+            }
+            $plan->precio_mensual = 0;
+        }
 
         if (! $modelo->save($plan)) {
             throw new \Exception('No se pudo guardar el plan.');
@@ -155,30 +187,21 @@ class PlanUseCase
     /** @return array<string, mixed> */
     private function presentar(PlanEntity $plan): array
     {
-        return [
-            'id' => (int) $plan->id,
-            'clave' => (string) $plan->clave,
-            'nombre' => (string) $plan->nombre,
-            'descripcion' => (string) ($plan->descripcion ?? ''),
-            'precio_mensual' => (float) $plan->precio_mensual,
-            'moneda' => (string) ($plan->moneda ?: 'PEN'),
-            'max_conversaciones' => (int) $plan->max_conversaciones,
-            'max_equipos' => (int) $plan->max_equipos,
-            'max_personas_equipo' => (int) $plan->max_personas_equipo,
-            'max_personas' => (int) $plan->max_personas,
-            'max_flujos' => (int) $plan->max_flujos,
-            'max_envios' => (int) $plan->max_envios,
-            'max_numeros' => (int) $plan->max_numeros,
-            'max_plantillas' => (int) ($plan->max_plantillas ?? 0),
-            'max_productos' => (int) ($plan->max_productos ?? 0),
-            'max_familias' => (int) ($plan->max_familias ?? 0),
-            'max_respuestas' => (int) ($plan->max_respuestas ?? 0),
-            'dias_prueba' => (int) ($plan->dias_prueba ?? 6),
-            'incluye_agente_ia' => (int) $plan->incluye_agente_ia === 1,
-            'incluye' => \Belly\Services\CupoPlan::lineas($plan->incluye ?? null, (int) $plan->incluye_agente_ia === 1),
+        return (new CupoPlan())->presentar($plan) + [
             'activo' => (int) $plan->activo === 1,
             'orden' => (int) $plan->orden,
         ];
+    }
+
+    /** Planes que se ofrecen: activos y que no son de colaborador. @return list<PlanEntity> */
+    private function publicos(): array
+    {
+        $consulta = (new PlanModel())->where('activo', 1);
+        if (db_connect()->fieldExists('colaborador', 'plan')) {
+            $consulta->where('colaborador', 0);
+        }
+
+        return $consulta->orderBy('orden', 'ASC')->orderBy('id', 'ASC')->findAll();
     }
 
     private function clave(string $origen): string

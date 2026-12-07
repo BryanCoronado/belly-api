@@ -354,6 +354,12 @@ class SuscripcionUseCase
             $s = $this->cambiar($s, ['id_plan' => $cobro['id_plan']], 'plan', 'Cambió al plan ' . ($cobro['plan'] ?: '#' . $cobro['id_plan']) . '.');
         }
 
+        if ($cobro['colaborador'] && $s !== null && $s['estado'] !== self::ACTIVA) {
+            $this->activarColaborador($s);
+
+            return;
+        }
+
         $abierto = $this->cobroAbierto($idEmpresa);
         if ($abierto === null) {
             return;
@@ -387,6 +393,30 @@ class SuscripcionUseCase
             ], 'activada', 'El plan quedó sin costo: no hay nada que pagar.', (int) $abierto['id']);
         }
         EstadoCuenta::olvidar($idEmpresa);
+    }
+
+    /** Pasó a colaborador: sin prueba ni deuda, queda activa y se renueva sola sin cobro. @param array<string, mixed> $s */
+    private function activarColaborador(array $s): void
+    {
+        $ahora = date('Y-m-d H:i:s');
+        $abierto = $this->cobroAbierto((int) $s['id_empresa']);
+        if ($abierto !== null) {
+            db_connect()->table('pago')->where('id', $abierto['id'])->update(['estado' => 'anulado', 'updated_at' => $ahora]);
+        }
+        $estabaBloqueada = in_array($s['estado'], self::BLOQUEADAS, true);
+        $this->cambiar($s, [
+            'estado' => self::ACTIVA,
+            'periodo_inicio' => $ahora,
+            'periodo_fin' => self::sumarMeses($ahora),
+            'gracia_hasta' => null,
+            'suspendida_at' => null,
+            'cancelada_at' => null,
+            'motivo' => null,
+            'renovar' => 1,
+        ], 'colaborador', 'Pasó al plan colaborador: todo incluido y sin cobro.', $abierto === null ? null : (int) $abierto['id']);
+        if ($estabaBloqueada) {
+            $this->avisar((int) $s['id_empresa'], 'reactivada');
+        }
     }
 
     // ───────────────────────── lo que ve la empresa ─────────────────────────
@@ -799,19 +829,21 @@ class SuscripcionUseCase
      * Plan + adicionales, en la moneda del plan.
      *
      * @param array<string, mixed>|null $plan
-     * @return array{monto: float, moneda: string, id_plan: int, plan: string}
+     * @return array{monto: float, moneda: string, id_plan: int, plan: string, colaborador: bool}
      */
     private function cobroMensual(int $idEmpresa, ?array $plan = null): array
     {
         $plan ??= cupo()->planBase($idEmpresa);
         $moneda = (string) ($plan['moneda'] ?? 'PEN');
-        $monto = (float) ($plan['precio_mensual'] ?? 0) + (new AdicionalUseCase())->montoMensual($idEmpresa, $moneda);
+        $colaborador = ! empty($plan['colaborador']);
+        $monto = $colaborador ? 0.0 : (float) ($plan['precio_mensual'] ?? 0) + (new AdicionalUseCase())->montoMensual($idEmpresa, $moneda);
 
         return [
             'monto' => round($monto, 2),
             'moneda' => $moneda,
             'id_plan' => (int) ($plan['id'] ?? 0),
             'plan' => (string) ($plan['nombre'] ?? ''),
+            'colaborador' => $colaborador,
         ];
     }
 

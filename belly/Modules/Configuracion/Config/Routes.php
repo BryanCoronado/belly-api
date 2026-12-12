@@ -60,6 +60,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
     $routes->group('configuracion', ['namespace' => 'Belly\Configuracion\Controllers\Api'], static function ($routes) {
         $routes->get('empresas', 'EmpresaControllerApi::listar', ['as' => 'apiv1_empresas']);
         $routes->put('empresas/(:num)/estado', 'EmpresaControllerApi::cambiarEstado/$1', ['as' => 'apiv1_empresas_estado']);
+        $routes->put('empresas/(:num)/clave', 'EmpresaControllerApi::cambiarClave/$1', ['as' => 'apiv1_empresas_clave']);
         $routes->put('empresas/(:num)/plan', 'PlanControllerApi::asignar/$1', ['as' => 'apiv1_empresas_plan']);
         $routes->get('empresas/(:num)/suscripcion', 'SuscripcionControllerApi::detalle/$1', ['as' => 'apiv1_empresas_suscripcion']);
         $routes->post('empresas/(:num)/suscripcion/(:segment)', 'SuscripcionControllerApi::accion/$1/$2', ['as' => 'apiv1_empresas_suscripcion_accion']);

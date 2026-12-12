@@ -101,7 +101,9 @@ class AutopruebaAgenteIa extends BaseCommand
         $negocioFila = $db->table('plan')->where('clave', 'base')->where('deleted_at', null)->get()->getRowArray();
         $this->ok($negocioFila !== null && ! ModulosPlan::deFila($negocioFila)['reparto'], 'Negocio sigue sin reparto');
         $publicos = array_column((new PlanUseCase())->catalogoActivo(), 'clave');
-        $this->ok(! in_array('colaborador', $publicos, true), 'colaborador no se ofrece en Membresía ni al registrarse');
+        $this->ok(! in_array('colaborador', $publicos, true), 'colaborador no se ofrece en Membresía');
+        $registro = array_column((new PlanUseCase())->catalogoRegistro(), 'clave');
+        $this->ok(in_array('colaborador', $registro, true), 'colaborador se ofrece al registrarse');
 
         $empresa = null;
         foreach ($db->table('empresa')->select('id')->where('deleted_at', null)->orderBy('id')->get()->getResultArray() as $fila) {

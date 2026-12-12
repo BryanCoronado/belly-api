@@ -8,6 +8,7 @@ use Belly\Configuracion\Entities\PortafolioEntity;
 use Belly\Configuracion\Models\EmpresaModel;
 use Belly\Configuracion\Models\PortafolioModel;
 use Belly\Services\Autorizacion;
+use Belly\Usuarios\Models\UsuarioModel;
 
 class EmpresaUseCase
 {
@@ -110,6 +111,45 @@ class EmpresaUseCase
         }
 
         return ['id' => $id, 'estado' => $activa ? 1 : 0];
+    }
+
+    /** El dueño pone una contraseña nueva al admin, sin pedir la actual. Cierra las sesiones abiertas. */
+    public function cambiarClave(int $id, array $datos): array
+    {
+        $this->exigirOperador();
+        if (Autorizacion::esEmpresaDueño($id)) {
+            throw new \Exception('El dueño no es una empresa del CRM.');
+        }
+        if ($this->modelo()->find($id) === null) {
+            throw new \Exception('No encontramos esa empresa.');
+        }
+
+        $nueva = (string) ($datos['password'] ?? '');
+        if (strlen($nueva) < 8) {
+            throw new \Exception('La contraseña necesita al menos 8 caracteres.');
+        }
+        if (! preg_match('/[A-Za-zÁÉÍÓÚáéíóúÑñ]/u', $nueva) || ! preg_match('/\d/', $nueva)) {
+            throw new \Exception('La contraseña debe tener letras y números.');
+        }
+
+        $admin = db_connect()->table('usuario')
+            ->select('id')
+            ->where('id_empresa', $id)
+            ->where('sudo', 1)
+            ->where('deleted_at', null)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getRowArray();
+        if ($admin === null) {
+            throw new \Exception('Esa cuenta no tiene administrador.');
+        }
+
+        $idUsuario = (int) $admin['id'];
+        model(UsuarioModel::class)->update($idUsuario, ['password' => password_hash($nueva, PASSWORD_BCRYPT)]);
+        helper('vip2system');
+        auth()->cerrarSesionesUsuario($idUsuario);
+
+        return ['id' => $id, 'id_usuario' => $idUsuario];
     }
 
     private function expulsarSesionesDe(int $idEmpresa): void

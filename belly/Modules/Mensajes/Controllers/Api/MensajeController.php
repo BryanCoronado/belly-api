@@ -127,12 +127,17 @@ class MensajeController extends BaseController
                     . ' id_conversacion=' . ($datos['id_conversacion'] ?? 'null')
                     . ' canal=' . $canalLog
                     . ' error=' . $error);
-                return $this->response->setJSON([
+                $cuerpo = [
                     'success' => false,
                     'message' => $error,
                     'error' => $error,
                     'request_id' => $requestId,
-                ])->setStatusCode(400);
+                ];
+                if (! empty($resultado['error_meta']) && is_array($resultado['error_meta'])) {
+                    $cuerpo['error_meta'] = $resultado['error_meta'];
+                }
+
+                return $this->response->setJSON($cuerpo)->setStatusCode(400);
             }
 
             // Si una persona escribe, el bot automático y el asistente de IA dejan de contestar en esa conversación.
@@ -266,10 +271,16 @@ class MensajeController extends BaseController
             $resultado = mensaje()->enviarPlantillaWhatsapp($data);
 
             if (!$resultado['success']) {
-                return $this->response->setJSON([
+                $cuerpo = [
                     'success' => false,
-                    'error' => $resultado['error']
-                ])->setStatusCode(400);
+                    'error' => $resultado['error'],
+                    'message' => $resultado['error'],
+                ];
+                if (! empty($resultado['error_meta']) && is_array($resultado['error_meta'])) {
+                    $cuerpo['error_meta'] = $resultado['error_meta'];
+                }
+
+                return $this->response->setJSON($cuerpo)->setStatusCode(400);
             }
 
             return $this->response->setJSON([

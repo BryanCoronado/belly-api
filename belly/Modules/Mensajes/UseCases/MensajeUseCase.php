@@ -7,6 +7,7 @@ use Belly\Mensajes\Entities\MensajeEntity;
 use Belly\Conversacion\UseCases\ConversacionUseCase;
 use Belly\Conversacion\Config\ConversacionConfig;
 use Belly\Services\Autorizacion;
+use Belly\Services\ErroresMeta;
 
 class MensajeUseCase {
     protected MensajesConfig $config;
@@ -359,14 +360,21 @@ class MensajeUseCase {
                     . ' id_conversacion=' . $idConversacion
                     . ' http_code=' . $http_code
                     . ' response=' . json_encode($responseData, JSON_UNESCAPED_UNICODE));
-                throw new \Exception('Error al enviar mensaje a WhatsApp: ' . json_encode($responseData) . ' - ' . $error);
+                $explicacion = ErroresMeta::deRespuestaGraph(is_array($responseData) ? $responseData : null);
+                throw new \Exception($explicacion['aviso']);
             }
 
         } catch (\Exception $e) {
             log_message('error', '[WA ENVIAR] Excepción request_id=' . $requestId
                 . ' id_conversacion=' . ($datos['id_conversacion'] ?? 'null')
                 . ' msg=' . $e->getMessage());
-            return ['success' => false, 'error' => $e->getMessage()];
+            $explicacion = ErroresMeta::deTexto($e->getMessage());
+
+            return [
+                'success' => false,
+                'error' => $explicacion['aviso'] !== '' ? $explicacion['aviso'] : $e->getMessage(),
+                'error_meta' => $explicacion,
+            ];
         }
     }
 
@@ -500,6 +508,10 @@ class MensajeUseCase {
                         'cod_error' => $cod_error,
                         'updated_at' => date('Y-m-d H:i:s'),
                     ];
+                    $errorMeta = ErroresMeta::deMensaje($cod_error ?? $mensaje->cod_error, $nuevo_estado_int);
+                    if ($errorMeta !== null) {
+                        $datosMensaje['error_meta'] = $errorMeta;
+                    }
                     emitir_estado_mensaje_socket($mensaje->id, $nuevo_estado_int, $datosMensaje);
 
                     if ($es_mensaje_cliente && ($estado_anterior == 3 || $nuevo_estado_int == 3 || $estado_anterior == 4 || $nuevo_estado_int == 4)) {
@@ -600,6 +612,11 @@ class MensajeUseCase {
             $interactivo = $this->extraerInteractivo($mensaje_data['payload'] ?? null);
             if ($interactivo !== null) {
                 $mensaje_data['interactivo'] = $interactivo;
+            }
+
+            $errorMeta = ErroresMeta::deMensaje($mensaje->cod_error ?? null, (int) ($mensaje->id_estado ?? 0));
+            if ($errorMeta !== null) {
+                $mensaje_data['error_meta'] = $errorMeta;
             }
 
             $mensajes_procesados[] = $mensaje_data;
@@ -725,8 +742,10 @@ class MensajeUseCase {
 
     public function crearMensajeError($id_conversacion, $id_mensaje_whatsapp, $texto_original, $cod_error, $descripcion_error, $payload = null)
     {
+        $explicacion = ErroresMeta::de($cod_error, is_string($descripcion_error) ? $descripcion_error : null);
         $mensaje = "No se pudo enviar el mensaje: \"$texto_original\"\n";
-        $mensaje .= "Motivo: $descripcion_error (Código: $cod_error)";
+        $mensaje .= $explicacion['titulo'] . ' (' . $explicacion['codigo'] . ")\n";
+        $mensaje .= $explicacion['motivo'] . "\nCómo resolverlo: " . $explicacion['solucion'];
         return $this->crearMensaje([
             'id_conversacion'      => $id_conversacion,
             'id_estado'            => 5,
@@ -995,12 +1014,26 @@ class MensajeUseCase {
 
                 return ['success' => true, 'data' => $mensajeEntity];
             } else {
-                $error_message = $responseData['error']['message'] ?? 'Error desconocido';
-                throw new \Exception('Error al enviar plantilla a WhatsApp: ' . $error_message);
+                $explicacion = ErroresMeta::deRespuestaGraph(is_array($responseData) ? $responseData : null);
+                log_message('error', '[WA PLANTILLA] Graph rechazó name=' . ($datos['template_name'] ?? '')
+                    . ' codigo=' . $explicacion['codigo']
+                    . ' aviso=' . $explicacion['aviso']);
+
+                return [
+                    'success' => false,
+                    'error' => $explicacion['aviso'],
+                    'error_meta' => $explicacion,
+                ];
             }
 
         } catch (\Exception $e) {
-            return ['success' => false, 'error' => $e->getMessage()];
+            $explicacion = ErroresMeta::deTexto($e->getMessage());
+
+            return [
+                'success' => false,
+                'error' => $explicacion['aviso'] !== '' ? $explicacion['aviso'] : $e->getMessage(),
+                'error_meta' => $explicacion,
+            ];
         }
     }
 

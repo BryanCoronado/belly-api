@@ -6,6 +6,7 @@ use Belly\Crm\Models\EnvioMasivoModel;
 use Belly\Crm\Services\ConsultaClientes;
 use Belly\Services\Autorizacion;
 use Belly\Services\ContextoEmpresa;
+use Belly\Services\ErroresMeta;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
@@ -624,29 +625,14 @@ class EnvioMasivoUseCase
 
     private function motivoFallo(string $error): string
     {
-        $conocidos = [
-            '131047' => 'Pasaron más de 24 horas desde su último mensaje. Usa una plantilla.',
-            '131026' => 'Ese número no puede recibir mensajes de WhatsApp.',
-            '131049' => 'Meta no lo entregó para no saturar al usuario con mensajes de marketing.',
-            '130472' => 'Meta no entrega marketing a este número por ahora.',
-            '131030' => 'El número no está en la lista de prueba de tu cuenta de Meta.',
-            '132000' => 'Las variables no coinciden con la plantilla.',
-            '132001' => 'La plantilla no existe o no está aprobada en ese idioma.',
-            '132015' => 'La plantilla está pausada en Meta.',
-            '132016' => 'La plantilla fue desactivada en Meta.',
-            '131056' => 'Demasiados mensajes seguidos a este número. Inténtalo más tarde.',
-            '130429' => 'Se alcanzó el límite de envíos de Meta. Inténtalo más tarde.',
-        ];
-        foreach ($conocidos as $codigo => $texto) {
-            if (str_contains($error, (string) $codigo)) {
-                return $texto;
-            }
+        $explicacion = ErroresMeta::deTexto($error);
+        $texto = $explicacion['titulo'];
+        if ($explicacion['codigo'] !== '' && $explicacion['codigo'] !== '—') {
+            $texto .= ' (' . $explicacion['codigo'] . ')';
         }
-        if (preg_match('/"message"\s*:\s*"([^"]+)"/', $error, $m) === 1) {
-            return 'WhatsApp respondió: ' . $m[1];
-        }
+        $texto .= '. ' . $explicacion['motivo'] . ' Cómo resolverlo: ' . $explicacion['solucion'];
 
-        return $error !== '' ? mb_substr($error, 0, 250) : 'No se pudo enviar.';
+        return mb_substr($texto, 0, 500);
     }
 
     /** @param list<int> $ids @return array<int, array<string, int>> */

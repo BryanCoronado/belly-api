@@ -5,6 +5,7 @@ use Belly\Mensajes\Config\MensajesConfig;
 use Belly\Mensajes\Models\PlantillaMetaModel;
 use Belly\Conversacion\UseCases\ConversacionUseCase;
 use Belly\Conversacion\Config\ConversacionConfig;
+use Belly\Services\ErroresMeta;
 
 class PlantillaMensajeUseCase {
     protected MensajesConfig $config;
@@ -484,25 +485,15 @@ class PlantillaMensajeUseCase {
                     'status' => $status
                 ];
             } else {
-                $error_message = $responseData['error']['message'] ?? 'Error desconocido';
-                $error_code = $responseData['error']['code'] ?? $http_code;
-                $error_type = $responseData['error']['type'] ?? 'Unknown';
-                $error_subcode = $responseData['error']['error_subcode'] ?? null;
-                
-                log_message('error', "Error al crear plantilla: HTTP $http_code - $error_message (Tipo: $error_type, Subcode: $error_subcode)");
-                
-                $user_message = $responseData['error']['error_user_msg'] ?? null;
-                $user_title = $responseData['error']['error_user_title'] ?? null;
-                
-                $error_msg = "Error al crear plantilla: $error_message";
-                if ($user_message) {
-                    $error_msg .= " - $user_message";
+                $explicacion = ErroresMeta::deRespuestaGraph(is_array($responseData) ? $responseData : null);
+                $userMessage = $responseData['error']['error_user_msg'] ?? null;
+                log_message('error', 'Error al crear plantilla: ' . $explicacion['aviso']);
+                $aviso = $explicacion['aviso'] . ' ' . $explicacion['solucion'];
+                if (is_string($userMessage) && $userMessage !== '') {
+                    $aviso .= ' Meta: ' . $userMessage;
                 }
-                if ($user_title) {
-                    $error_msg .= " ($user_title)";
-                }
-                
-                throw new \Exception($error_msg);
+
+                throw new \Exception($aviso);
             }
 
         } catch (\Exception $e) {

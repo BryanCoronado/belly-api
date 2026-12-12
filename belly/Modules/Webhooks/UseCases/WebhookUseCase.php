@@ -2,6 +2,8 @@
 
 namespace Belly\Webhooks\UseCases;
 
+use Belly\Services\ErroresMeta;
+
 class WebhookUseCase
 {
     /**
@@ -510,15 +512,14 @@ class WebhookUseCase
      */
     private function registrarFalloWhatsapp(string $wamid, array $status, mixed $codError): void
     {
-        $descripcion = (string) ($status['errors'][0]['message'] ?? 'Error desconocido');
-        $detalle = $status['errors'][0]['error_data']['details'] ?? null;
-
+        $explicacion = ErroresMeta::deWebhook($status);
         $mensajeOriginal = mensaje()->getMensajeProvider()
             ->where('id_mensaje_whatsapp', $wamid)
             ->first();
 
         if (! $mensajeOriginal) {
-            log_message('warning', '[WEBHOOK WA] Fallo sin mensaje local wamid=' . $wamid);
+            log_message('warning', '[WEBHOOK WA] Fallo sin mensaje local wamid=' . $wamid
+                . ' codigo=' . $explicacion['codigo']);
 
             return;
         }
@@ -529,20 +530,11 @@ class WebhookUseCase
         log_message(
             'error',
             '[WEBHOOK WA] status=failed wamid=' . $wamid
-            . ' codigo=' . (string) $codError
-            . ' titulo=' . $descripcion
-            . ' detalle=' . ($detalle ?? 'n/a')
+            . ' codigo=' . $explicacion['codigo']
+            . ' titulo=' . $explicacion['titulo']
             . ' id_conversacion=' . $idConversacion
             . ' ventana_24h=' . json_encode($ventana, JSON_UNESCAPED_UNICODE)
-        );
-
-        mensaje()->crearMensajeError(
-            $mensajeOriginal->id_conversacion,
-            $wamid,
-            $mensajeOriginal->mensaje,
-            $codError,
-            $descripcion,
-            null
+            . ' crudo=' . (string) $codError
         );
     }
 }

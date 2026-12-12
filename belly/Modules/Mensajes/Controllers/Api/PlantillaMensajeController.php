@@ -235,9 +235,12 @@ class PlantillaMensajeController extends BaseController
 
             return $this->response->setJSON($response_data)->setStatusCode(201);
         } catch (\Exception $e) {
+            $explicacion = \Belly\Services\ErroresMeta::deTexto($e->getMessage());
+
             return $this->response->setJSON([
                 'success' => false,
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
+                'error_meta' => $explicacion,
             ])->setStatusCode(400);
         }
     }

@@ -357,9 +357,9 @@ class ErroresMeta
             'solucion' => 'En WhatsApp Manager pide o cambia el nombre del número y espera la aprobación.',
         ],
         '131042' => [
-            'titulo' => 'Problema de facturación en Meta',
-            'motivo' => 'WhatsApp aceptó el envío (por eso ves la plantilla en el chat) pero no lo entregó porque no pudo cobrarlo. Suele ser: no hay método de pago en la cuenta de WhatsApp Business, la línea de crédito está vencida o inactiva, faltan la moneda o la zona horaria, o la cuenta está suspendida o borrada.',
-            'solucion' => 'Entra a Meta Business Suite → Configuración → WhatsApp → Facturación (o «Billing»). Agrega una tarjeta o método de pago vigente, confirma moneda y zona horaria, y que la cuenta no esté suspendida. Cuando Meta cobre bien, vuelve a enviar esta plantilla. Mientras la facturación falle, ningún mensaje de plantilla (ni de pago) va a llegar.',
+            'titulo' => 'Falta completar el pago en Meta',
+            'motivo' => 'La plantilla se armó bien, pero WhatsApp no la entregó porque no pudo cobrarla. Lo más común: no hay tarjeta, la línea de crédito está vencida, o faltan la moneda y la zona horaria en la cuenta de WhatsApp Business.',
+            'solucion' => 'En Meta Business Suite abre Facturación de WhatsApp, revisa el método de pago, la moneda y la zona horaria. Cuando esté en orden, vuelve a enviarla.',
         ],
         '131045' => [
             'titulo' => 'El número no está registrado',

@@ -62,6 +62,7 @@ class EmpresaUseCase
         $filas = $this->modelo()->orderBy('created_at', 'DESC')->findAll();
         $ids = array_map(static fn (EmpresaEntity $empresa) => (int) $empresa->id, $filas);
         $extras = $this->extrasOperador($ids);
+        $campos = array_flip(db_connect()->getFieldNames('empresa'));
 
         $salida = [];
         foreach ($filas as $empresa) {
@@ -69,14 +70,19 @@ class EmpresaUseCase
             if (Autorizacion::esEmpresaDueño($id)) {
                 continue;
             }
+            $admin = $extras['admins'][$id] ?? ['nombre' => '', 'correo' => '', 'celular' => '', 'usuario' => ''];
             $salida[] = [
                 ...$this->presentar($empresa),
+                ...$this->fichaOperador($empresa, $campos),
                 'propia' => false,
                 'creada' => $empresa->created_at ? (string) $empresa->created_at : null,
                 'personas' => $extras['personas'][$id] ?? 0,
                 'whatsapp' => $extras['whatsapp'][$id] ?? false,
-                'admin_nombre' => $extras['admins'][$id]['nombre'] ?? '',
-                'admin_correo' => $extras['admins'][$id]['correo'] ?? '',
+                'whatsapp_numeros' => $extras['numeros'][$id] ?? [],
+                'admin_nombre' => $admin['nombre'],
+                'admin_correo' => $admin['correo'],
+                'admin_celular' => $admin['celular'],
+                'admin_usuario' => $admin['usuario'],
             ];
         }
 
@@ -369,16 +375,42 @@ class EmpresaUseCase
     }
 
     /**
+     * Datos de registro que el dueño ve en la ficha: país, documento, dirección.
+     *
+     * @param array<string, int|string> $campos
+     * @return array<string, string>
+     */
+    private function fichaOperador(EmpresaEntity $empresa, array $campos): array
+    {
+        $texto = static fn (string $campo): string => isset($campos[$campo]) ? trim((string) ($empresa->{$campo} ?? '')) : '';
+
+        return [
+            'slug' => $texto('slug'),
+            'codigo_pais' => $texto('codigo_pais'),
+            'correo' => $texto('correo'),
+            'tipo_doc' => $texto('tipo_doc'),
+            'numero_doc' => $texto('numero_doc'),
+            'razon_social' => $texto('razon_social'),
+            'direccion_fiscal' => $texto('direccion_fiscal'),
+            'ubigeo' => $texto('ubigeo'),
+            'representante_nombre' => $texto('representante_nombre'),
+            'estado_sunat' => $texto('estado_sunat'),
+            'condicion_sunat' => $texto('condicion_sunat'),
+        ];
+    }
+
+    /**
      * @param list<int> $ids
-     * @return array{personas: array<int, int>, whatsapp: array<int, bool>, admins: array<int, array{nombre:string, correo:string}>}
+     * @return array{personas: array<int, int>, whatsapp: array<int, bool>, numeros: array<int, list<string>>, admins: array<int, array{nombre:string, correo:string, celular:string, usuario:string}>}
      */
     private function extrasOperador(array $ids): array
     {
         $personas = [];
         $whatsapp = [];
+        $numeros = [];
         $admins = [];
         if ($ids === []) {
-            return ['personas' => $personas, 'whatsapp' => $whatsapp, 'admins' => $admins];
+            return ['personas' => $personas, 'whatsapp' => $whatsapp, 'numeros' => $numeros, 'admins' => $admins];
         }
 
         $db = db_connect();
@@ -386,12 +418,17 @@ class EmpresaUseCase
             $personas[(int) $fila['id_empresa']] = (int) $fila['total'];
         }
 
-        foreach ($db->table('app')->select('id_empresa')->whereIn('id_empresa', $ids)->where('deleted_at', null)->where('phone_number_id IS NOT NULL', null, false)->where('phone_number_id !=', '')->get()->getResultArray() as $fila) {
-            $whatsapp[(int) $fila['id_empresa']] = true;
+        foreach ($db->table('app')->select('id_empresa, telefono')->whereIn('id_empresa', $ids)->where('deleted_at', null)->where('phone_number_id IS NOT NULL', null, false)->where('phone_number_id !=', '')->get()->getResultArray() as $fila) {
+            $id = (int) $fila['id_empresa'];
+            $whatsapp[$id] = true;
+            $telefono = trim((string) ($fila['telefono'] ?? ''));
+            if ($telefono !== '') {
+                $numeros[$id][] = $telefono;
+            }
         }
 
         foreach ($db->table('usuario as u')
-            ->select('u.id_empresa, p.nombres, p.apellidos, p.correo')
+            ->select('u.id_empresa, u.usuario, p.nombres, p.apellidos, p.correo, p.celular')
             ->join('usuario_perfil as p', 'p.id_usuario = u.id', 'left')
             ->whereIn('u.id_empresa', $ids)
             ->where('u.sudo', 1)
@@ -406,10 +443,12 @@ class EmpresaUseCase
             $admins[$id] = [
                 'nombre' => trim(($fila['nombres'] ?? '') . ' ' . ($fila['apellidos'] ?? '')),
                 'correo' => (string) ($fila['correo'] ?? ''),
+                'celular' => (string) ($fila['celular'] ?? ''),
+                'usuario' => (string) ($fila['usuario'] ?? ''),
             ];
         }
 
-        return ['personas' => $personas, 'whatsapp' => $whatsapp, 'admins' => $admins];
+        return ['personas' => $personas, 'whatsapp' => $whatsapp, 'numeros' => $numeros, 'admins' => $admins];
     }
 
     /** Modo de la empresa de la sesión (o la indicada). */

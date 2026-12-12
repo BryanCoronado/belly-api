@@ -171,6 +171,21 @@ class EmpresaControllerApi extends BaseController
         }
     }
 
+    public function entrarComo(int $id)
+    {
+        try {
+            $datos = empresa()->entrarComo($id);
+
+            return $this->response->setJSON([
+                'success' => true,
+                'token' => $datos['token'],
+                'usuario' => $datos['usuario'],
+            ]);
+        } catch (\Throwable $e) {
+            return $this->responderError($e);
+        }
+    }
+
     public function crear()
     {
         try {

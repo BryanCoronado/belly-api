@@ -127,7 +127,7 @@ class AuthFilter implements FilterInterface {
     private function bloqueoPorSuscripcion(RequestInterface $request): ?ResponseInterface
     {
         $usuario = auth()->getUsuario();
-        if (\Belly\Services\Autorizacion::esOperadorDe($usuario)) {
+        if (\Belly\Services\Autorizacion::esOperadorDe($usuario) || auth()->impersonando()) {
             return null;
         }
         $idEmpresa = (int) (id_empresa_sesion() ?? ($usuario->id_empresa ?? 0));

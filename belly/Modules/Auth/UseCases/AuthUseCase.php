@@ -19,6 +19,7 @@ class AuthUseCase
     protected ?UsuarioLoginModel $login_provider = NULL;
     protected ?UsuarioEntity $usuario = NULL;
     protected ?UsuarioLoginEntity $login_sesion = NULL;
+    protected bool $impersonando = false;
 
     // --- Providers arriba ---
     public function __construct(AuthConfig $config)
@@ -30,6 +31,11 @@ class AuthUseCase
     public function getUsuario(): ?UsuarioEntity
     {
         return $this->usuario;
+    }
+
+    public function impersonando(): bool
+    {
+        return $this->impersonando;
     }
 
 
@@ -222,6 +228,7 @@ class AuthUseCase
     public function isValid(string $header_token, string $usoEsperado = 'sesion'): bool {
         $payload = $this->getPayloadFromHeader($header_token);
         $this->login_sesion = null;
+        $this->impersonando = false;
 
         if (! isset($payload->jti, $payload->sub, $payload->inf->id)) {
             return false;
@@ -247,6 +254,7 @@ class AuthUseCase
         if ($uso !== $usoEsperado) {
             return false;
         }
+        $this->impersonando = ! empty($decode->imp);
 
         $usuario_model = $this->getUsuarioProvider();
         $usuario_model->where([
@@ -267,13 +275,14 @@ class AuthUseCase
                 return FALSE;
             }
 
-            if (intval($usuario->cuenta_bloqueada) === 1) {
+            if (intval($usuario->cuenta_bloqueada) === 1 && ! $this->impersonando) {
                 throw new \Exception(lang('Auth.cuentaBloqueadaPorAdmin'));
 
                 return FALSE;
             }
 
-            if (! \Belly\Services\Autorizacion::esOperadorDe($usuario)
+            if (! $this->impersonando
+                && ! \Belly\Services\Autorizacion::esOperadorDe($usuario)
                 && $this->empresaPausada((int) ($usuario->id_empresa ?? 0))) {
                 throw new \Exception(lang('Auth.empresaPausada'));
             }

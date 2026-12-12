@@ -147,6 +147,9 @@ class EmpresaUseCase
         $db = db_connect();
         $db->table('usuario')->where('id', $idUsuario)->where('id_empresa', $id)->where('deleted_at', null)->update([
             'password' => password_hash($nueva, PASSWORD_BCRYPT),
+            'cuenta_bloqueada' => 0,
+            'login_fallidos' => 0,
+            'fecha_bloqueo' => null,
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
         if ($db->affectedRows() < 1) {
@@ -156,6 +159,72 @@ class EmpresaUseCase
         auth()->cerrarSesionesUsuario($idUsuario);
 
         return ['id' => $id, 'id_usuario' => $idUsuario];
+    }
+
+    /** El dueño entra al CRM como el admin de esa empresa, sin su contraseña. */
+    public function entrarComo(int $id): array
+    {
+        $this->exigirOperador();
+        if (Autorizacion::esEmpresaDueño($id)) {
+            throw new \Exception('El dueño no es una empresa del CRM.');
+        }
+        $empresa = $this->modelo()->find($id);
+        if (! $empresa instanceof EmpresaEntity) {
+            throw new \Exception('No encontramos esa empresa.');
+        }
+
+        $admin = db_connect()->table('usuario')
+            ->select('id')
+            ->where('id_empresa', $id)
+            ->where('sudo', 1)
+            ->where('deleted_at', null)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getRowArray();
+        if ($admin === null) {
+            throw new \Exception('Esa cuenta no tiene administrador.');
+        }
+
+        $idUsuario = (int) $admin['id'];
+        $db = db_connect();
+        $db->table('usuario')->where('id', $idUsuario)->update([
+            'cuenta_bloqueada' => 0,
+            'login_fallidos' => 0,
+            'fecha_bloqueo' => null,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $supervisor = auth()->getUsuario();
+        if ($supervisor === null) {
+            throw new \Exception('No autenticado.');
+        }
+        $token = auth()->generarTokenImpersonacion($idUsuario, (int) $supervisor->id);
+
+        $perfil = $db->table('usuario u')
+            ->select('u.id, u.id_empresa, u.usuario, u.sudo, p.nombres, p.apellidos, p.foto_url')
+            ->join('usuario_perfil p', 'p.id_usuario = u.id', 'left')
+            ->where('u.id', $idUsuario)
+            ->get()
+            ->getRowArray() ?? [];
+
+        return [
+            'token' => $token,
+            'usuario' => [
+                'id' => $idUsuario,
+                'id_empresa' => $id,
+                'empresa' => (string) $empresa->slug,
+                'empresa_nombre' => (string) $empresa->nombre,
+                'usuario' => (string) ($perfil['usuario'] ?? ''),
+                'nombres' => (string) ($perfil['nombres'] ?? ''),
+                'apellidos' => (string) ($perfil['apellidos'] ?? ''),
+                'foto' => $perfil['foto_url'] ?? null,
+                'sudo' => 1,
+                'operador' => false,
+                'impersonando' => true,
+                'modo_ahorro' => $this->modoAhorro($id),
+                'cuenta' => (new \Belly\Services\EstadoCuenta())->deEmpresa($id),
+            ],
+        ];
     }
 
     private function expulsarSesionesDe(int $idEmpresa): void

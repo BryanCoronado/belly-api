@@ -8,7 +8,6 @@ use Belly\Configuracion\Entities\PortafolioEntity;
 use Belly\Configuracion\Models\EmpresaModel;
 use Belly\Configuracion\Models\PortafolioModel;
 use Belly\Services\Autorizacion;
-use Belly\Usuarios\Models\UsuarioModel;
 
 class EmpresaUseCase
 {
@@ -145,7 +144,14 @@ class EmpresaUseCase
         }
 
         $idUsuario = (int) $admin['id'];
-        model(UsuarioModel::class)->update($idUsuario, ['password' => password_hash($nueva, PASSWORD_BCRYPT)]);
+        $db = db_connect();
+        $db->table('usuario')->where('id', $idUsuario)->where('id_empresa', $id)->where('deleted_at', null)->update([
+            'password' => password_hash($nueva, PASSWORD_BCRYPT),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        if ($db->affectedRows() < 1) {
+            throw new \Exception('No se pudo guardar la contraseña.');
+        }
         helper('vip2system');
         auth()->cerrarSesionesUsuario($idUsuario);
 

@@ -21,6 +21,7 @@ final class ContextoAtencion
 
         $contexto = [
             'datos' => self::mapa($d['datos'] ?? [], 20, 120),
+            'etiquetas' => self::mapa($d['etiquetas'] ?? [], 20, 80),
             'fuente' => isset($d['fuente']) && is_string($d['fuente']) ? mb_substr($d['fuente'], 0, 40) : null,
             'busca' => isset($d['busca']) && is_scalar($d['busca']) ? mb_substr(trim((string) $d['busca']), 0, 255) : null,
             'cotizados' => [],
@@ -42,6 +43,37 @@ final class ContextoAtencion
         }
 
         return $contexto;
+    }
+
+    /**
+     * Si el asistente confirmó datos en líneas «Nombre: Nelson», los anota.
+     * No pisa un dato que ya estaba guardado con la herramienta.
+     *
+     * @param array<string, mixed> $contexto
+     * @return array<string, mixed>
+     */
+    public static function anotarDesdeTexto(array $contexto, string $texto): array
+    {
+        $contexto = self::limpiar($contexto);
+        foreach (preg_split('/\R/u', $texto) ?: [] as $linea) {
+            $linea = trim((string) preg_replace('/^[-*•]\s*/u', '', trim((string) $linea)));
+            if (! preg_match('/^([^:]{2,40}):\s*(.+)$/u', $linea, $coincide)) {
+                continue;
+            }
+            $etiqueta = trim($coincide[1]);
+            $valor = trim($coincide[2]);
+            if ($etiqueta === '' || $valor === '' || str_ends_with($etiqueta, '?') || mb_strlen($valor) > 180) {
+                continue;
+            }
+            $clave = ConfigHerramientas::clave($etiqueta);
+            if ($clave === '' || isset($contexto['datos'][$clave])) {
+                continue;
+            }
+            $contexto['datos'][$clave] = mb_substr($valor, 0, 120);
+            $contexto['etiquetas'][$clave] = mb_substr($etiqueta, 0, 80);
+        }
+
+        return self::limpiar($contexto);
     }
 
     /**

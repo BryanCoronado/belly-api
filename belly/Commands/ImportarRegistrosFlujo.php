@@ -6,16 +6,19 @@ use Belly\Flujos\UseCases\RegistroFlujoUseCase;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 
-/** Copia al historial los datos que los flujos ya tenían guardados en sus sesiones. */
+/** Copia al historial los datos que los flujos y los asistentes ya tenían guardados. */
 class ImportarRegistrosFlujo extends BaseCommand
 {
     protected $group = 'Belly';
     protected $name = 'flujos:importar-registros';
-    protected $description = 'Inserta en el historial los datos que los flujos ya recogieron. No duplica si se corre otra vez.';
+    protected $description = 'Inserta en el historial los datos que los flujos y los asistentes ya recogieron. No duplica si se corre otra vez.';
 
     public function run(array $params)
     {
-        $resultado = (new RegistroFlujoUseCase())->importarSesiones();
-        CLI::write('Insertados: ' . $resultado['insertados'] . '. Ya estaban: ' . $resultado['omitidos'] . '.', 'green');
+        $registros = new RegistroFlujoUseCase();
+        $flujos = $registros->importarSesiones();
+        $asistentes = $registros->importarSesionesIa();
+        CLI::write('Flujos — insertados: ' . $flujos['insertados'] . '. Ya estaban: ' . $flujos['omitidos'] . '.', 'green');
+        CLI::write('Asistentes — insertados: ' . $asistentes['insertados'] . '. Ya estaban: ' . $asistentes['omitidos'] . '.', 'green');
     }
 }

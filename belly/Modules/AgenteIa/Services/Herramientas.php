@@ -18,6 +18,7 @@ use Belly\AgenteIa\Domain\OfertaProducto;
 class Herramientas
 {
     public const PASAR = 'pasar_a_asesor';
+    public const ANOTAR = 'anotar_datos';
     public const IDENTIFICAR = 'identificar_cliente';
     public const BUSCAR = 'buscar_productos';
     public const FOTO = 'enviar_foto_producto';
@@ -73,7 +74,28 @@ class Herramientas
                 'cantidad' => ['type' => 'integer', 'description' => 'Unidades que pide el cliente.'],
             ];
         }
-        $lista = [self::funcion(self::PASAR, 'Pasa la conversación a una persona del equipo (vendedor).', $pasar, ['motivo'])];
+        $lista = [
+            self::funcion(self::PASAR, 'Pasa la conversación a una persona del equipo (vendedor).', $pasar, ['motivo']),
+            self::funcion(
+                self::ANOTAR,
+                'Guarda los datos que el cliente acaba de escribir: nombre, cédula, correo, teléfono, dirección, quién recibe. Solo lo que él escribió, sin inventar. Úsala antes de confirmarle el resumen.',
+                [
+                    'datos' => [
+                        'type' => 'array',
+                        'description' => 'Cada dato con su nombre y el valor que escribió el cliente.',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'etiqueta' => ['type' => 'string', 'description' => 'Nombre del dato. Ej: Cédula'],
+                                'valor' => ['type' => 'string', 'description' => 'Texto del cliente, tal cual.'],
+                            ],
+                            'required' => ['etiqueta', 'valor'],
+                        ],
+                    ],
+                ],
+                ['datos']
+            ),
+        ];
         if (! $activo) {
             return $lista;
         }
@@ -116,6 +138,7 @@ class Herramientas
     {
         return match ($nombre) {
             self::PASAR => $this->pasar($argumentos),
+            self::ANOTAR => $this->anotar($argumentos),
             self::IDENTIFICAR => $this->config['activo'] ? $this->identificar($argumentos) : $this->desconocida($nombre),
             self::BUSCAR => $this->config['activo'] ? $this->buscar($argumentos) : $this->desconocida($nombre),
             self::FOTO => $this->config['activo'] && $this->config['enviar_fotos'] ? $this->foto($argumentos) : $this->desconocida($nombre),
@@ -124,6 +147,40 @@ class Herramientas
     }
 
     // ───────────── herramientas ─────────────
+
+    /** @param array<string, mixed> $a @return array<string, mixed> */
+    private function anotar(array $a): array
+    {
+        $items = $a['datos'] ?? [];
+        if (isset($a['etiqueta']) || isset($a['valor'])) {
+            $items = [$a];
+        }
+        $guardados = [];
+        foreach (is_array($items) ? $items : [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $etiqueta = trim((string) ($item['etiqueta'] ?? ''));
+            $valor = trim((string) ($item['valor'] ?? ''));
+            if ($etiqueta === '' || $valor === '' || in_array(strtolower($valor), ['null', 'desconocido', 'n/a'], true)) {
+                continue;
+            }
+            $clave = ConfigHerramientas::clave($etiqueta);
+            if ($clave === '') {
+                continue;
+            }
+            $this->contexto['datos'][$clave] = mb_substr($valor, 0, 120);
+            $this->contexto['etiquetas'][$clave] = mb_substr($etiqueta, 0, 80);
+            $guardados[$clave] = $this->contexto['datos'][$clave];
+        }
+        $this->contexto = ContextoAtencion::limpiar($this->contexto);
+        if ($guardados === []) {
+            return ['error' => 'No llegó ningún dato para guardar.'];
+        }
+        $this->registro[] = 'Anotó: ' . self::lista($guardados);
+
+        return ['ok' => true, 'datos' => $this->contexto['datos']];
+    }
 
     /** @param array<string, mixed> $a @return array<string, mixed> */
     private function identificar(array $a): array

@@ -135,7 +135,11 @@ class FlujoBotUseCase
 
                     return;
                 }
-                // El flujo se pausó o se eliminó: se cierra. No arranca otro si el reparto no lo pidió.
+                // Pausado: no contestamos, pero la espera y el «sin respuesta» siguen agendados.
+                // Solo se cierra si el flujo ya no existe.
+                if ($this->flujoSigueExistiendo((int) $ultima->id_flujo)) {
+                    return;
+                }
                 $this->sesiones->update($ultima->id, ['estado' => 'terminada', 'nodo_actual' => null, 'reanudar_at' => null]);
             }
 
@@ -230,10 +234,14 @@ class FlujoBotUseCase
                 return;
             }
 
-            $flujo = $this->flujos->where('activo', 1)->find((int) $sesion->id_flujo);
-            if (! $flujo instanceof FlujoEntity) {
+            $flujo = $this->flujos->withDeleted()->find((int) $sesion->id_flujo);
+            if (! $flujo instanceof FlujoEntity || $flujo->deleted_at !== null) {
                 $this->sesiones->update($sesion->id, ['estado' => 'terminada', 'nodo_actual' => null, 'reanudar_at' => null]);
 
+                return;
+            }
+            // En pausa no se manda todavía: la hora queda guardada y sale cuando se vuelva a activar.
+            if (! $flujo->activo) {
                 return;
             }
 
@@ -245,6 +253,14 @@ class FlujoBotUseCase
         });
 
         return $hecho;
+    }
+
+    /** Sigue en la base, aunque esté en pausa. Borrado (soft delete) no cuenta. */
+    private function flujoSigueExistiendo(int $idFlujo): bool
+    {
+        $flujo = $this->flujos->withDeleted()->find($idFlujo);
+
+        return $flujo instanceof FlujoEntity && $flujo->deleted_at === null;
     }
 
     private function ahora(): DateTimeImmutable

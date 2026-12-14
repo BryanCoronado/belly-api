@@ -8,6 +8,7 @@ use Belly\AgenteIa\Domain\ModeloLenguaje;
 use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\ClienteOpenAI;
 use Belly\AgenteIa\Services\RespondedorIa;
+use Belly\Flujos\UseCases\RegistroFlujoUseCase;
 use Belly\Services\ModulosPlan;
 use DomainException;
 
@@ -110,17 +111,30 @@ class AtencionIaUseCase
             return true;
         }
 
+        $contexto = ContextoAtencion::anotarDesdeTexto($respuesta['contexto'], (string) ($respuesta['texto'] ?? ''));
         $enviado = $respuesta['texto'] !== null && $this->enviar($idConversacion, $respuesta['texto']);
         $this->repositorio->actualizarSesion((int) $sesion['id'], [
             'respuestas' => (int) $sesion['respuestas'] + ($enviado ? 1 : 0),
-            'contexto' => json_encode($respuesta['contexto'], JSON_UNESCAPED_UNICODE),
+            'contexto' => json_encode($contexto, JSON_UNESCAPED_UNICODE),
         ]);
+        $this->archivarDatosAsistente($idEmpresa, $idConversacion, $agente, $contexto);
 
         if ($respuesta['traspaso'] !== null) {
             $this->traspasar($idEmpresa, $sesion, $enviado ? null : $agente, $respuesta['traspaso'], $texto, $cadena);
         }
 
         return true;
+    }
+
+    /** Lo que el asistente fue anotando entra al mismo historial que los flujos. Si falla, el chat sigue. */
+    private function archivarDatosAsistente(int $idEmpresa, int $idConversacion, array $agente, array $contexto): void
+    {
+        try {
+            $campos = is_array($agente['herramientas']['campos'] ?? null) ? $agente['herramientas']['campos'] : [];
+            (new RegistroFlujoUseCase())->archivarAsistente($idEmpresa, $idConversacion, (string) ($agente['nombre'] ?? 'Asistente'), $contexto, $campos);
+        } catch (\Throwable $e) {
+            log_message('error', '[IA] Registro conv=' . $idConversacion . ': ' . $e->getMessage());
+        }
     }
 
     /** Una persona escribió en el chat: el asistente deja de contestar. */

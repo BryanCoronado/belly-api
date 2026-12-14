@@ -2,6 +2,8 @@
 
 namespace Belly\Flujos\UseCases;
 
+use Belly\AgenteIa\Domain\ConfigHerramientas;
+use Belly\AgenteIa\Domain\ContextoAtencion;
 use Belly\Flujos\Domain\Texto;
 use Belly\Flujos\Entities\FlujoEntity;
 use Belly\Flujos\Entities\FlujoSesionEntity;
@@ -60,6 +62,58 @@ class RegistroFlujoUseCase
             'campos' => json_encode($campos, JSON_UNESCAPED_UNICODE),
             'texto' => mb_substr($texto, 0, 4000),
         ]);
+    }
+
+    /**
+     * Foto de lo que el asistente ya sabe del cliente. Si los datos no cambiaron, no inserta otra fila.
+     *
+     * @param array<string, mixed> $contexto
+     * @param list<array<string, mixed>> $camposConfig
+     */
+    public function archivarAsistente(int $idEmpresa, int $idConversacion, string $nombreAgente, array $contexto, array $camposConfig, ?string $cuando = null): bool
+    {
+        $db = db_connect();
+        if ($idEmpresa <= 0 || $idConversacion <= 0 || ! $db->tableExists('flujo_registro')) {
+            return false;
+        }
+
+        $campos = $this->camposAsistente($contexto, $camposConfig);
+        if ($campos === []) {
+            return false;
+        }
+
+        $nodo = 'ia-' . substr(sha1((string) json_encode($campos, JSON_UNESCAPED_UNICODE)), 0, 20);
+        $ya = $db->table('flujo_registro')
+            ->where('id_empresa', $idEmpresa)
+            ->where('id_conversacion', $idConversacion)
+            ->where('nodo', $nodo)
+            ->countAllResults();
+        if ($ya > 0) {
+            return false;
+        }
+
+        $cliente = $this->clienteDe($idConversacion);
+        $texto = implode(' · ', array_map(static fn (array $c): string => $c['etiqueta'] . ': ' . $c['valor'], $campos));
+        $fila = [
+            'id_empresa' => $idEmpresa,
+            'id_flujo' => null,
+            'id_conversacion' => $idConversacion,
+            'nombre_flujo' => mb_substr($nombreAgente !== '' ? $nombreAgente : 'Asistente', 0, 120),
+            'cliente_nombre' => mb_substr($cliente['nombre'], 0, 120),
+            'telefono' => mb_substr($cliente['telefono'], 0, 30),
+            'origen' => 'asistente',
+            'nodo' => $nodo,
+            'paso' => 'Datos que recogió el asistente',
+            'campos' => json_encode($campos, JSON_UNESCAPED_UNICODE),
+            'texto' => mb_substr($texto, 0, 4000),
+        ];
+        if ($cuando !== null && $cuando !== '') {
+            $fila['created_at'] = $cuando;
+            $fila['updated_at'] = $cuando;
+        }
+        $db->table('flujo_registro')->insert($fila);
+
+        return true;
     }
 
     /**
@@ -145,6 +199,129 @@ class RegistroFlujoUseCase
         }
 
         return ['insertados' => $insertados, 'omitidos' => $omitidos];
+    }
+
+    /**
+     * Copia lo que los asistentes ya tenían en el contexto del chat.
+     * La misma foto no se inserta dos veces.
+     *
+     * @return array{insertados: int, omitidos: int}
+     */
+    public function importarSesionesIa(): array
+    {
+        $db = db_connect();
+        if (! $db->tableExists('flujo_registro') || ! $db->tableExists('agente_ia_sesion') || ! $db->fieldExists('contexto', 'agente_ia_sesion')) {
+            return ['insertados' => 0, 'omitidos' => 0];
+        }
+
+        $filas = $db->table('agente_ia_sesion s')
+            ->select('s.id, s.id_empresa, s.id_conversacion, s.contexto, s.created_at, s.updated_at, a.nombre AS nombre_agente, a.herramientas')
+            ->join('agente_ia a', 'a.id = s.id_agente', 'left')
+            ->get()->getResultArray();
+
+        $insertados = 0;
+        $omitidos = 0;
+        foreach ($filas as $fila) {
+            $herramientas = json_decode((string) ($fila['herramientas'] ?? ''), true);
+            $config = ConfigHerramientas::normalizar(is_array($herramientas) ? $herramientas : []);
+            $contexto = ContextoAtencion::limpiar($fila['contexto'] ?? null);
+            $mensajes = $db->table('mensaje')
+                ->select('mensaje')
+                ->where('id_conversacion', (int) $fila['id_conversacion'])
+                ->where('contesta', 'bot')
+                ->where('deleted_at', null)
+                ->orderBy('id', 'ASC')
+                ->get()->getResultArray();
+            foreach ($mensajes as $mensaje) {
+                $contexto = ContextoAtencion::anotarDesdeTexto($contexto, (string) ($mensaje['mensaje'] ?? ''));
+            }
+            $cuando = (string) ($fila['updated_at'] ?: $fila['created_at'] ?: '');
+            $guardo = $this->archivarAsistente(
+                (int) $fila['id_empresa'],
+                (int) $fila['id_conversacion'],
+                (string) ($fila['nombre_agente'] ?? 'Asistente'),
+                $contexto,
+                is_array($config['campos'] ?? null) ? $config['campos'] : [],
+                $cuando !== '' ? $cuando : null
+            );
+            if ($guardo) {
+                $insertados++;
+            } else {
+                $omitidos++;
+            }
+        }
+
+        return ['insertados' => $insertados, 'omitidos' => $omitidos];
+    }
+
+    /**
+     * @param array<string, mixed> $contexto
+     * @param list<array<string, mixed>> $camposConfig
+     * @return list<array{clave: string, etiqueta: string, valor: string}>
+     */
+    private function camposAsistente(array $contexto, array $camposConfig): array
+    {
+        $contexto = ContextoAtencion::limpiar($contexto);
+        $etiquetas = [];
+        foreach ($camposConfig as $campo) {
+            if (! is_array($campo)) {
+                continue;
+            }
+            $clave = (string) ($campo['clave'] ?? '');
+            $etiqueta = trim((string) ($campo['etiqueta'] ?? ''));
+            if ($clave !== '' && $etiqueta !== '') {
+                $etiquetas[$clave] = $etiqueta;
+            }
+        }
+
+        foreach (is_array($contexto['etiquetas'] ?? null) ? $contexto['etiquetas'] : [] as $clave => $etiqueta) {
+            $clave = (string) $clave;
+            $etiqueta = trim((string) $etiqueta);
+            if ($clave !== '' && $etiqueta !== '' && ! isset($etiquetas[$clave])) {
+                $etiquetas[$clave] = $etiqueta;
+            }
+        }
+
+        $datos = is_array($contexto['datos'] ?? null) ? $contexto['datos'] : [];
+        foreach (is_array($contexto['fotos'] ?? null) ? $contexto['fotos'] : [] as $foto) {
+            if (! is_array($foto)) {
+                continue;
+            }
+            foreach (is_array($foto['lectura'] ?? null) ? $foto['lectura'] : [] as $clave => $valor) {
+                if (! isset($datos[$clave]) && is_scalar($valor) && trim((string) $valor) !== '') {
+                    $datos[$clave] = (string) $valor;
+                }
+            }
+        }
+
+        $campos = [];
+        foreach ($datos as $clave => $valor) {
+            if (! is_scalar($valor) || trim((string) $valor) === '') {
+                continue;
+            }
+            $clave = (string) $clave;
+            $campos[] = [
+                'clave' => mb_substr($clave, 0, 40),
+                'etiqueta' => mb_substr($etiquetas[$clave] ?? ucfirst(str_replace('_', ' ', $clave)), 0, 120),
+                'valor' => mb_substr(trim((string) $valor), 0, 500),
+            ];
+        }
+
+        $busca = trim((string) ($contexto['busca'] ?? ''));
+        if ($busca !== '') {
+            $campos[] = ['clave' => 'busca', 'etiqueta' => 'Qué busca', 'valor' => mb_substr($busca, 0, 500)];
+        }
+        $pedido = is_array($contexto['traspaso'] ?? null) ? $contexto['traspaso'] : [];
+        foreach (['producto' => 'Pedido', 'precio' => 'Precio', 'cantidad' => 'Cantidad', 'tipo_venta' => 'Tipo de venta'] as $clave => $etiqueta) {
+            $valor = trim((string) ($pedido[$clave] ?? ''));
+            if ($valor !== '') {
+                $campos[] = ['clave' => 'pedido_' . $clave, 'etiqueta' => $etiqueta, 'valor' => mb_substr($valor, 0, 500)];
+            }
+        }
+
+        usort($campos, static fn (array $a, array $b): int => strcmp($a['clave'], $b['clave']));
+
+        return $campos;
     }
 
     /**

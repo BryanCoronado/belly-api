@@ -139,21 +139,6 @@ final class ValidadorFlujo
 
         switch ($nodo['tipo']) {
             case TiposNodo::INICIO:
-                if (! in_array($d['disparador'] ?? Disparador::PRIMER_MENSAJE, Disparador::TODOS, true)) {
-                    $this->error($id, 'Elige cuándo debe empezar el flujo.');
-                }
-                if (($d['disparador'] ?? '') === Disparador::PALABRA_CLAVE && $this->palabras($d['palabras'] ?? []) === []) {
-                    $this->error($id, 'Escribe al menos una palabra que active el flujo.');
-                }
-                if (isset($d['audiencia']) && ! in_array($d['audiencia'], Disparador::AUDIENCIAS, true)) {
-                    $this->error($id, 'Elige a quién le responde este flujo.');
-                }
-                if (isset($d['repetir']) && ! in_array($d['repetir'], Disparador::REPETICIONES, true)) {
-                    $this->error($id, 'Elige cada cuánto puede repetirse el flujo con el mismo cliente.');
-                }
-                if (($d['repetir'] ?? '') === 'cada_horas' && ((int) ($d['repetir_horas'] ?? 0) < 1 || (int) $d['repetir_horas'] > 8760)) {
-                    $this->error($id, 'Indica cada cuántas horas puede repetirse (entre 1 y 8760).');
-                }
                 if (isset($d['max_intentos']) && ((int) $d['max_intentos'] < 1 || (int) $d['max_intentos'] > TiposNodo::MAX_INTENTOS_PERMITIDOS)) {
                     $this->error($id, 'Los intentos antes de pasar con un asesor deben estar entre 1 y ' . TiposNodo::MAX_INTENTOS_PERMITIDOS . '.');
                 }
@@ -459,15 +444,6 @@ final class ValidadorFlujo
         } elseif (mb_strlen($texto) > $max) {
             $this->error($id, "El texto pasa de {$max} letras (WhatsApp no lo permite).");
         }
-    }
-
-    /** @return list<string> */
-    private function palabras(mixed $palabras): array
-    {
-        return array_values(array_filter(
-            is_array($palabras) ? $palabras : [],
-            static fn ($p) => is_string($p) && Texto::normalizar($p) !== ''
-        ));
     }
 
     private function error(?string $nodo, string $mensaje): void

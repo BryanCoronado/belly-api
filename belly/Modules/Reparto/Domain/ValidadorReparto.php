@@ -198,7 +198,7 @@ final class ValidadorReparto
                         $mal('Elige a quién se asigna el chat mientras responde el bot.');
                     }
                     if ($d['id_flujo'] !== null && isset($catalogo['flujos']) && ! isset($catalogo['flujos'][$d['id_flujo']])) {
-                        $mal('El flujo elegido ya no existe. Elige otro o «Cualquier flujo activo».');
+                        $mal('El flujo elegido ya no existe. Elige otro o «El flujo activo más antiguo».');
                     } elseif ($d['id_flujo'] !== null && isset($catalogo['flujos'][$d['id_flujo']]) && ! $catalogo['flujos'][$d['id_flujo']]['activo']) {
                         $ojo('Ese flujo está pausado: actívalo en Respuestas automáticas o elige otro.');
                     } elseif (($catalogo['flujos_activos'] ?? 0) === 0) {

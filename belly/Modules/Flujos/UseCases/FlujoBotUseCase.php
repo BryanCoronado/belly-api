@@ -4,7 +4,6 @@ namespace Belly\Flujos\UseCases;
 
 use Belly\Flujos\Domain\AccionesConversacion;
 use Belly\Flujos\Domain\CatalogoVivo;
-use Belly\Flujos\Domain\Disparador;
 use Belly\Flujos\Domain\EnviadorMensajes;
 use Belly\Flujos\Domain\MotorFlujo;
 use Belly\Flujos\Entities\FlujoEntity;
@@ -92,8 +91,8 @@ class FlujoBotUseCase
 
     /**
      * @param string $respuestaId Id del botón o fila que tocó el cliente (vacío si escribió).
-     * @param bool $forzar El reparto pidió usar respuestas automáticas: ignora audiencia/repetir.
-     * @param int|null $idFlujoForzado Flujo concreto elegido en el reparto (null = el que mejor calce).
+     * @param bool $forzar El reparto pidió usar respuestas automáticas. Solo así arranca un flujo nuevo.
+     * @param int|null $idFlujoForzado Flujo concreto elegido en el reparto (null = el activo más antiguo).
      */
     public function alRecibirMensaje(
         int $idConversacion,
@@ -115,7 +114,7 @@ class FlujoBotUseCase
             return;
         }
 
-        $this->conBloqueo($idConversacion, function () use ($idEmpresa, $idConversacion, $texto, $respuestaId, $esPrimerMensaje, $activos, $forzar, $idFlujoForzado): void {
+        $this->conBloqueo($idConversacion, function () use ($idEmpresa, $idConversacion, $texto, $respuestaId, $activos, $forzar, $idFlujoForzado): void {
             $ultima = $this->sesiones->where('id_conversacion', $idConversacion)->orderBy('id', 'DESC')->first();
 
             // Si el reparto fuerza el bot en un chat nuevo, no bloqueamos por sesiones viejas (van en otra conversación).
@@ -136,14 +135,16 @@ class FlujoBotUseCase
 
                     return;
                 }
-                // El flujo se pausó o se eliminó: se cierra y se evalúa como mensaje nuevo.
+                // El flujo se pausó o se eliminó: se cierra. No arranca otro si el reparto no lo pidió.
                 $this->sesiones->update($ultima->id, ['estado' => 'terminada', 'nodo_actual' => null, 'reanudar_at' => null]);
             }
 
-            // sin_bot: no hay bot corriendo ahora (terminada cuenta como libre para volver a empezar).
-            $sinBot = $ultima === null || in_array((string) $ultima->estado, ['terminada'], true) || $forzar;
-            $contexto = $this->contexto($idConversacion, $esPrimerMensaje || $forzar, $sinBot);
-            $flujo = $this->elegirParaIniciar($activos, $texto, $contexto, $forzar, $idFlujoForzado);
+            // Quién atiende un chat nuevo lo decide Reparto. El flujo no se enciende solo.
+            if (! $forzar) {
+                return;
+            }
+
+            $flujo = $this->flujoParaArrancar($activos, $idFlujoForzado);
             if ($flujo === null) {
                 return;
             }
@@ -274,86 +275,22 @@ class FlujoBotUseCase
         return null;
     }
 
-    /**
-     * Datos del cliente que usan las reglas de «a quién responde» y «cada cuánto se repite».
-     *
-     * @return array{primer_mensaje:bool, sin_bot:bool, contacto_nuevo:bool, por_flujo:array<int, array{veces:int, horas:?float}>}
-     */
-    private function contexto(int $idConversacion, bool $esPrimerMensaje, bool $sinBot): array
-    {
-        $db = db_connect();
-        $cliente = (int) ($db->table('conversacion')->select('id_cliente')->where('id', $idConversacion)->get()->getRow()->id_cliente ?? 0);
-
-        // Solo cuentan chats abiertos: los finalizados no impiden tratarlo como contacto nuevo para el bot.
-        $otrasAbiertas = $db->table('conversacion')
-            ->where('id_cliente', $cliente)
-            ->where('id !=', $idConversacion)
-            ->whereIn('id_estado', [1, 3])
-            ->where('deleted_at', null)
-            ->countAllResults();
-        $mensajes = $db->table('mensaje')->where('id_conversacion', $idConversacion)->where('deleted_at', null)->countAllResults();
-
-        $porFlujo = [];
-        // «Una vez» se mide por conversación, no por historial de chats cerrados del cliente.
-        $filas = $db->table('flujo_sesion s')
-            ->select('s.id_flujo, COUNT(*) AS veces, TIMESTAMPDIFF(SECOND, MAX(s.created_at), NOW()) AS segundos', false)
-            ->where('s.id_conversacion', $idConversacion)
-            ->groupBy('s.id_flujo')
-            ->get()->getResultArray();
-        foreach ($filas as $fila) {
-            $porFlujo[(int) $fila['id_flujo']] = ['veces' => (int) $fila['veces'], 'horas' => $fila['segundos'] === null ? null : max(0, (float) $fila['segundos']) / 3600];
-        }
-
-        return [
-            'primer_mensaje' => $esPrimerMensaje,
-            'sin_bot' => $sinBot,
-            'contacto_nuevo' => $otrasAbiertas === 0 && $mensajes <= 1,
-            'por_flujo' => $porFlujo,
-        ];
-    }
-
     /** @param list<FlujoEntity> $activos */
-    private function elegirParaIniciar(array $activos, string $texto, array $contexto, bool $forzar = false, ?int $idFlujoForzado = null): ?FlujoEntity
+    private function flujoParaArrancar(array $activos, ?int $idFlujoForzado): ?FlujoEntity
     {
-        if ($forzar && $idFlujoForzado) {
+        if ($idFlujoForzado) {
             foreach ($activos as $flujo) {
                 if ((int) $flujo->id === $idFlujoForzado) {
                     return $flujo;
                 }
             }
-            // El elegido está pausado: intenta cualquier activo.
-        }
-
-        if ($forzar && $activos !== []) {
-            // El reparto mandó usar bot: arranca aunque audiencia/repetir no calcen.
-            if ($idFlujoForzado) {
-                $forzado = $this->flujos->find($idFlujoForzado);
-                if ($forzado instanceof FlujoEntity) {
-                    return $forzado;
-                }
-            }
-
-            return $activos[0];
-        }
-
-        $elegido = null;
-        $mejor = 0;
-        foreach ($activos as $flujo) {
-            $propio = $contexto['por_flujo'][(int) $flujo->id] ?? ['veces' => 0, 'horas' => null];
-            $prioridad = Disparador::prioridad((array) $flujo->definicion, $texto, [
-                'primer_mensaje' => $contexto['primer_mensaje'],
-                'sin_bot' => $contexto['sin_bot'],
-                'contacto_nuevo' => $contexto['contacto_nuevo'],
-                'veces' => $propio['veces'],
-                'horas_desde_ultimo' => $propio['horas'],
-            ]);
-            if ($prioridad > $mejor) {
-                $mejor = $prioridad;
-                $elegido = $flujo;
+            $forzado = $this->flujos->find($idFlujoForzado);
+            if ($forzado instanceof FlujoEntity) {
+                return $forzado;
             }
         }
 
-        return $elegido;
+        return $activos[0] ?? null;
     }
 
     private function guardarSesion(FlujoSesionEntity $sesion, array $estado): void

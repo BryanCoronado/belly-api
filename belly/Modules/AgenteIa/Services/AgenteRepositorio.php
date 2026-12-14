@@ -272,7 +272,7 @@ class AgenteRepositorio
         }
 
         $filas = db_connect()->table('agente_ia_sesion s')
-            ->select('s.id_conversacion, s.id_agente, a.nombre AS agente_nombre')
+            ->select('s.id_conversacion, s.id_agente, a.nombre AS agente_nombre, a.color AS agente_color')
             ->join('agente_ia a', 'a.id = s.id_agente', 'left')
             ->whereIn('s.id_conversacion', $ids)
             ->where('s.estado', 'activa')
@@ -288,6 +288,7 @@ class AgenteRepositorio
             $mapa[$idConv] = [
                 'id_agente' => (int) ($fila['id_agente'] ?? 0),
                 'agente_nombre' => trim((string) ($fila['agente_nombre'] ?? '')),
+                'agente_color' => trim((string) ($fila['agente_color'] ?? '')) ?: '#c026d3',
             ];
         }
 

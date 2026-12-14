@@ -4,8 +4,6 @@ namespace Belly\Flujos\UseCases;
 
 use Belly\Flujos\Domain\Asignacion;
 use Belly\Flujos\Domain\CatalogoAsesores;
-use Belly\Flujos\Domain\Disparador;
-use Belly\Flujos\Domain\Grafo;
 use Belly\Flujos\Domain\CatalogoVivo;
 use Belly\Flujos\Domain\MotorFlujo;
 use Belly\Flujos\Domain\TiposNodo;
@@ -78,7 +76,6 @@ class FlujoUseCase
                 'activo' => (bool) $flujo->activo,
                 'pasos' => count((array) ($flujo->definicion['nodos'] ?? [])),
                 'mensajes' => TiposNodo::cuentaMensajes((array) $flujo->definicion),
-                'disparador' => $this->resumenDisparador((array) $flujo->definicion),
                 'conversaciones_activas' => $activas[(int) $flujo->id] ?? 0,
                 'estadisticas' => [
                     'total' => $totales[(int) $flujo->id]['total'] ?? 0,
@@ -419,13 +416,7 @@ class FlujoUseCase
     {
         return [
             'nodos' => [
-                ['id' => 'inicio', 'tipo' => TiposNodo::INICIO, 'x' => 0, 'y' => 120, 'datos' => [
-                    'disparador' => Disparador::PRIMER_MENSAJE,
-                    'palabras' => [],
-                    'exacta' => false,
-                    'audiencia' => 'nuevos',
-                    'repetir' => 'una_vez',
-                ]],
+                ['id' => 'inicio', 'tipo' => TiposNodo::INICIO, 'x' => 0, 'y' => 120, 'datos' => []],
                 ['id' => 'saludo', 'tipo' => TiposNodo::MENSAJE, 'x' => 340, 'y' => 100, 'datos' => [
                     'texto' => '¡Hola {{nombre}}! 👋 Gracias por escribirnos. ¿En qué te podemos ayudar?',
                     'media' => 'ninguno',
@@ -437,17 +428,4 @@ class FlujoUseCase
         ];
     }
 
-    private function resumenDisparador(array $definicion): array
-    {
-        $datos = (array) ((new Grafo($definicion))->inicio()['datos'] ?? []);
-
-        $tipo = (string) ($datos['disparador'] ?? Disparador::PRIMER_MENSAJE);
-
-        return [
-            'tipo' => $tipo,
-            'palabras' => array_values(array_filter((array) ($datos['palabras'] ?? []), 'is_string')),
-            'audiencia' => Disparador::audienciaDe($datos, $tipo),
-            'repetir' => Disparador::repeticionDe($datos, $tipo),
-        ];
-    }
 }

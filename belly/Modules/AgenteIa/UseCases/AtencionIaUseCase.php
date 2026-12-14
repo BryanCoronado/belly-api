@@ -136,11 +136,13 @@ class AtencionIaUseCase
     {
         $sesion = $this->repositorio->sesionActiva($idConversacion);
         $agenteNombre = null;
+        $agenteColor = null;
         $idAgente = null;
         if ($sesion !== null) {
             $idAgente = (int) ($sesion['id_agente'] ?? 0);
             $agente = $idAgente > 0 ? $this->repositorio->agente($idEmpresa, $idAgente) : null;
             $agenteNombre = $agente !== null ? (string) $agente['nombre'] : null;
+            $agenteColor = $agente !== null ? (string) ($agente['color'] ?? '#c026d3') : null;
         }
 
         $iaActiva = $sesion !== null;
@@ -149,6 +151,7 @@ class AtencionIaUseCase
             'ia_activa' => $iaActiva,
             'id_agente' => $idAgente,
             'agente_nombre' => $agenteNombre,
+            'agente_color' => $agenteColor,
             'es_conversacion_ia' => $iaActiva || (int) ($usuarioEsBot ?? 0) === 1,
             'estado' => $sesion['estado'] ?? null,
             'motivo' => $iaActiva ? 'activa' : 'sin_ia',

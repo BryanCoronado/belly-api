@@ -196,6 +196,7 @@ class ConversacionUseCase {
             $row->ia_activa = $ia !== null ? 1 : 0;
             $row->ia_id_agente = $ia['id_agente'] ?? null;
             $row->ia_agente_nombre = $ia['agente_nombre'] ?? null;
+            $row->ia_agente_color = $ia['agente_color'] ?? null;
         }
 
         return $rows;

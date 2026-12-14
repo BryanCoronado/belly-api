@@ -3,7 +3,6 @@
 namespace Belly\Commands;
 
 use Belly\Crm\Services\ConsultaClientes;
-use Belly\Flujos\Domain\Disparador;
 use Belly\Recordatorios\UseCases\RecordatorioUseCase;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
@@ -76,7 +75,7 @@ class ProbarRecordatorios extends BaseCommand
         $check(is_file(ROOTPATH . 'belly/Modules/Recordatorios/Config/Routes.php'), 'Routes.php del módulo');
         $check(! method_exists(bot_flujos(), 'programarFlujo'), 'programarFlujo eliminado del bot');
         $check(! method_exists(bot_flujos(), 'listarParaProgramar'), 'listarParaProgramar eliminado');
-        $check(! (new ReflectionClass(Disparador::class))->hasConstant('AGENDA'), 'Disparador::AGENDA eliminado');
+        $check(! class_exists(\Belly\Flujos\Domain\Disparador::class), 'Disparador eliminado: el reparto decide quién atiende');
 
         $basura = $db->table('flujo_sesion')
             ->like('variables', '"_agenda"')

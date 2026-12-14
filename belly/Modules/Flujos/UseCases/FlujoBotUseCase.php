@@ -335,6 +335,10 @@ class FlujoBotUseCase
             if ($tipo === 'espera') {
                 continue;
             }
+            if ($tipo === 'registro') {
+                $this->archivarRegistro($idConversacion, $mensaje);
+                continue;
+            }
             if ($tipo === 'asignar' || $tipo === 'temperatura') {
                 $asesor = $this->ejecutarAccion($idConversacion, $mensaje) ?? $asesor;
                 continue;
@@ -376,6 +380,16 @@ class FlujoBotUseCase
         }
 
         return null;
+    }
+
+    /** Copia inmutable de lo que respondió el cliente. Si falla, el bot sigue contestando. */
+    private function archivarRegistro(int $idConversacion, array $mensaje): void
+    {
+        try {
+            (new RegistroFlujoUseCase())->archivar($idConversacion, $mensaje);
+        } catch (\Throwable $e) {
+            log_message('error', '[BOT] Registro conv=' . $idConversacion . ': ' . $e->getMessage());
+        }
     }
 
     /** @return array<string, string> */

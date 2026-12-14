@@ -326,8 +326,22 @@ final class MotorFlujo
             $estado['variables'][$variable] = $texto;
         }
         $estado['intentos'] = 0;
+        $etiqueta = trim((string) ($datos['texto'] ?? ''));
+        $clave = $variable !== '' ? $variable : 'respuesta';
+        $captura = [[
+            'tipo' => 'registro',
+            'origen' => 'pregunta',
+            'nodo' => (string) $nodo['id'],
+            'paso' => mb_substr($etiqueta !== '' ? $etiqueta : $clave, 0, 180),
+            'texto' => mb_substr($texto, 0, 4000),
+            'campos' => [[
+                'clave' => $clave,
+                'etiqueta' => mb_substr($etiqueta !== '' ? $etiqueta : $clave, 0, 120),
+                'valor' => mb_substr($texto, 0, 500),
+            ]],
+        ]];
 
-        return $this->recorrer($grafo, $grafo->destino($nodo['id'], TiposNodo::SALIDA_SIGUIENTE), $estado, [], $ahora);
+        return $this->recorrer($grafo, $grafo->destino($nodo['id'], TiposNodo::SALIDA_SIGUIENTE), $estado, $captura, $ahora);
     }
 
     private function responderFormulario(Grafo $grafo, array $nodo, array $estado, string $texto, DateTimeImmutable $ahora): array
@@ -341,16 +355,33 @@ final class MotorFlujo
         if ($variable !== '') {
             $estado['variables'][$variable] = $texto;
         }
+        $campos = [];
         foreach ($this->camposFormulario($datos) as $i => $campo) {
             $nombre = Texto::nombreVariable((string) ($campo['variable'] ?? ''));
             if ($nombre === '') {
                 continue;
             }
-            $estado['variables'][$nombre] = $this->valorCampoFormulario($campo, $texto, $i);
+            $valor = $this->valorCampoFormulario($campo, $texto, $i);
+            $estado['variables'][$nombre] = $valor;
+            $etiqueta = trim((string) ($campo['etiqueta'] ?? ''));
+            $campos[] = [
+                'clave' => $nombre,
+                'etiqueta' => mb_substr($etiqueta !== '' ? $etiqueta : $nombre, 0, 120),
+                'valor' => mb_substr($valor, 0, 500),
+            ];
         }
         $estado['intentos'] = 0;
+        $paso = trim((string) ($datos['texto'] ?? ''));
+        $captura = $campos === [] ? [] : [[
+            'tipo' => 'registro',
+            'origen' => 'formulario',
+            'nodo' => (string) $nodo['id'],
+            'paso' => mb_substr($paso !== '' ? $paso : 'Formulario', 0, 180),
+            'texto' => mb_substr($texto, 0, 4000),
+            'campos' => $campos,
+        ]];
 
-        return $this->recorrer($grafo, $grafo->destino($nodo['id'], TiposNodo::SALIDA_SIGUIENTE), $estado, [], $ahora);
+        return $this->recorrer($grafo, $grafo->destino($nodo['id'], TiposNodo::SALIDA_SIGUIENTE), $estado, $captura, $ahora);
     }
 
     /** @return list<array{etiqueta?:string, variable?:string}> */

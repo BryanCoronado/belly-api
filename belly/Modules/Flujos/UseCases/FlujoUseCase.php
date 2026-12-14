@@ -277,12 +277,12 @@ class FlujoUseCase
         if (! is_array($estado) || ! isset($estado['estado'])) {
             $nombre = mb_substr(trim((string) ($datos['nombre'] ?? 'Cliente de prueba')), 0, 60);
 
-            return $this->motor->iniciar($definicion, [
+            return $this->sinRegistro($this->motor->iniciar($definicion, [
                 'nombre' => $nombre,
                 'nombre_completo' => $nombre,
                 'telefono' => '51999999999',
                 'ultimo_mensaje' => '',
-            ], $ahora);
+            ], $ahora));
         }
 
         $entrada = is_array($datos['entrada'] ?? null) ? $datos['entrada'] : [];
@@ -297,13 +297,24 @@ class FlujoUseCase
 
         // El tiempo ya pasó (la espera terminó o el cliente no respondió): se retoma el flujo.
         if (! empty($entrada['reanudar'])) {
-            return $this->motor->reanudar($definicion, $estadoLimpio, $ahora);
+            return $this->sinRegistro($this->motor->reanudar($definicion, $estadoLimpio, $ahora));
         }
 
-        return $this->motor->continuar($definicion, $estadoLimpio, [
+        return $this->sinRegistro($this->motor->continuar($definicion, $estadoLimpio, [
             'texto' => mb_substr((string) ($entrada['texto'] ?? ''), 0, 1000),
             'respuesta_id' => isset($entrada['respuesta_id']) ? (string) $entrada['respuesta_id'] : null,
-        ], $ahora);
+        ], $ahora));
+    }
+
+    /** La prueba del editor no guarda ni muestra el registro. */
+    private function sinRegistro(array $resultado): array
+    {
+        $resultado['mensajes'] = array_values(array_filter(
+            is_array($resultado['mensajes'] ?? null) ? $resultado['mensajes'] : [],
+            static fn ($mensaje): bool => ! is_array($mensaje) || ($mensaje['tipo'] ?? '') !== 'registro'
+        ));
+
+        return $resultado;
     }
 
     // ───────────────────────── internos ─────────────────────────

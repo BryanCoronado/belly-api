@@ -4,6 +4,7 @@ namespace Belly\Flujos\Controllers\Api;
 
 use App\Controllers\BaseController;
 use Belly\Flujos\UseCases\ArchivoFlujoUseCase;
+use Belly\Flujos\UseCases\RegistroFlujoUseCase;
 
 class FlujoControllerApi extends BaseController
 {
@@ -65,6 +66,16 @@ class FlujoControllerApi extends BaseController
     public function simular()
     {
         return $this->ejecutar(fn () => flujos()->simular($this->datos()));
+    }
+
+    public function registros()
+    {
+        return $this->ejecutar(fn () => (new RegistroFlujoUseCase())->listar($this->request->getGet() ?? []));
+    }
+
+    public function exportarRegistros()
+    {
+        return $this->ejecutar(fn () => (new RegistroFlujoUseCase())->exportar($this->request->getGet() ?? []));
     }
 
     public function subirArchivo()

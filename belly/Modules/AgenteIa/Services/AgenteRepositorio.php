@@ -142,6 +142,43 @@ class AgenteRepositorio
             ->orderBy('id', 'DESC')->get(1)->getRowArray();
     }
 
+    /**
+     * Sesiones IA activas para un lote de conversaciones (listado de chats).
+     *
+     * @param list<int> $idsConversacion
+     *
+     * @return array<int, array{id_agente: int, agente_nombre: string}>
+     */
+    public function sesionesActivasPorConversaciones(array $idsConversacion): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $idsConversacion), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $filas = db_connect()->table('agente_ia_sesion s')
+            ->select('s.id_conversacion, s.id_agente, a.nombre AS agente_nombre')
+            ->join('agente_ia a', 'a.id = s.id_agente', 'left')
+            ->whereIn('s.id_conversacion', $ids)
+            ->where('s.estado', 'activa')
+            ->get()
+            ->getResultArray();
+
+        $mapa = [];
+        foreach ($filas as $fila) {
+            $idConv = (int) ($fila['id_conversacion'] ?? 0);
+            if ($idConv <= 0 || isset($mapa[$idConv])) {
+                continue;
+            }
+            $mapa[$idConv] = [
+                'id_agente' => (int) ($fila['id_agente'] ?? 0),
+                'agente_nombre' => trim((string) ($fila['agente_nombre'] ?? '')),
+            ];
+        }
+
+        return $mapa;
+    }
+
     public function crearSesion(int $idEmpresa, int $idConversacion, int $idAgente, ?string $nodo): void
     {
         db_connect()->table('agente_ia_sesion')->insert([

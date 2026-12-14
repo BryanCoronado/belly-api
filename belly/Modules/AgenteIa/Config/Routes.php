@@ -38,4 +38,12 @@ $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static func
         'namespace' => 'Belly\AgenteIa\Controllers\Api',
         'as' => 'apiv1_ia_resumen_conversacion',
     ]);
+    $routes->post('ia/conversaciones/(:num)/delegar', 'AgenteIaControllerApi::delegarConversacion/$1', [
+        'namespace' => 'Belly\AgenteIa\Controllers\Api',
+        'as' => 'apiv1_ia_delegar_conversacion',
+    ]);
+    $routes->post('ia/conversaciones/(:num)/retirar', 'AgenteIaControllerApi::retirarConversacion/$1', [
+        'namespace' => 'Belly\AgenteIa\Controllers\Api',
+        'as' => 'apiv1_ia_retirar_conversacion',
+    ]);
 });

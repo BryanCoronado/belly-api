@@ -6,6 +6,7 @@ use Belly\Conversacion\Models\ConversacionModel;
 use Belly\Conversacion\Models\EtiquetaModel;
 use Belly\Conversacion\Entities\ConversacionEntity;
 use Belly\Services\Autorizacion;
+use Belly\Services\ModulosPlan;
 
 class ConversacionUseCase {
     protected ConversacionConfig $config;
@@ -167,6 +168,16 @@ class ConversacionUseCase {
             log_message('warning', '[LISTADO SIDEBAR] ultimo batch: ' . $e->getMessage());
         }
 
+        $iaPorId = [];
+        $idEmpresaPlan = id_empresa_sesion();
+        if ($idEmpresaPlan !== null && ModulosPlan::permite($idEmpresaPlan, 'ia')) {
+            try {
+                $iaPorId = (new \Belly\AgenteIa\Services\AgenteRepositorio())->sesionesActivasPorConversaciones($ids);
+            } catch (\Throwable $e) {
+                log_message('warning', '[LISTADO SIDEBAR] ia batch: ' . $e->getMessage());
+            }
+        }
+
         foreach ($rows as $row) {
             $id = (int) ($row->id ?? 0);
             $unread = $unreadById[$id] ?? null;
@@ -180,6 +191,11 @@ class ConversacionUseCase {
             $row->ultimo_mensaje_id_estado = isset($ultimo->ultimo_mensaje_id_estado)
                 ? (int) $ultimo->ultimo_mensaje_id_estado
                 : null;
+
+            $ia = $iaPorId[$id] ?? null;
+            $row->ia_activa = $ia !== null ? 1 : 0;
+            $row->ia_id_agente = $ia['id_agente'] ?? null;
+            $row->ia_agente_nombre = $ia['agente_nombre'] ?? null;
         }
 
         return $rows;
@@ -679,14 +695,14 @@ class ConversacionUseCase {
      */
     private function obtenerMetaIaConversacion(int $idConversacion, object $conversacion, ?array $detalleRaw = null): array
     {
-        return [
-            'usuario_es_bot' => isset($detalleRaw['usuario_es_bot']) ? (int) $detalleRaw['usuario_es_bot'] : 0,
+        $idEmpresa = (int) ($conversacion->id_empresa ?? 0);
+        $esBot = isset($detalleRaw['usuario_es_bot']) ? (int) $detalleRaw['usuario_es_bot'] : 0;
+        $meta = atencion_ia()->metaConversacion($idEmpresa, $idConversacion, $esBot);
+
+        return $meta + [
+            'usuario_es_bot' => $esBot,
             'id_usuario_asignado' => (int) ($conversacion->id_usuario ?? 0),
             'id_app' => (int) ($conversacion->id_app ?? 0),
-            'es_conversacion_ia' => false,
-            'ia_activa' => false,
-            'estado' => null,
-            'motivo' => 'sin_ia',
         ];
     }
 

@@ -124,6 +124,36 @@ class AgenteIaControllerApi extends BaseController
         return $this->ejecutar(static fn () => service('BaseReferenciasUseCase')->resumenConversacion($idConversacion));
     }
 
+    public function delegarConversacion(int $idConversacion)
+    {
+        return $this->ejecutar(function () use ($idConversacion) {
+            conversaciones()->exigirAcceso($idConversacion);
+            $idEmpresa = id_empresa_sesion();
+            if ($idEmpresa === null) {
+                throw new \DomainException('Sesión inválida.');
+            }
+            $datos = $this->datos();
+            $idAgente = isset($datos['id_agente']) ? (int) $datos['id_agente'] : null;
+            $idUsuario = id_usuario_sesion() ?? 0;
+
+            return atencion_ia()->delegarDesdeAsesor($idEmpresa, $idConversacion, $idAgente, $idUsuario);
+        });
+    }
+
+    public function retirarConversacion(int $idConversacion)
+    {
+        return $this->ejecutar(function () use ($idConversacion) {
+            conversaciones()->exigirAcceso($idConversacion);
+            $idEmpresa = id_empresa_sesion();
+            $idUsuario = id_usuario_sesion();
+            if ($idEmpresa === null || $idUsuario === null) {
+                throw new \DomainException('Sesión inválida.');
+            }
+
+            return atencion_ia()->retirarPorAsesor($idEmpresa, $idConversacion, $idUsuario);
+        });
+    }
+
     public function agregarConocimiento(int $idAgente)
     {
         return $this->ejecutar(fn () => agentes_ia()->agregarConocimiento($idAgente, $this->datos()), 201);

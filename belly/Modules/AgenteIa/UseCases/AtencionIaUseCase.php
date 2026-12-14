@@ -9,6 +9,7 @@ use Belly\AgenteIa\Services\AgenteRepositorio;
 use Belly\AgenteIa\Services\ClienteOpenAI;
 use Belly\AgenteIa\Services\RespondedorIa;
 use Belly\Services\ModulosPlan;
+use DomainException;
 
 /**
  * El asistente de IA atendiendo chats de WhatsApp. Contesta hasta que el cliente pide una persona,
@@ -130,7 +131,142 @@ class AtencionIaUseCase
         }
     }
 
+    /** Estado del asistente en un chat (detalle y sockets). @return array<string, mixed> */
+    public function metaConversacion(int $idEmpresa, int $idConversacion, ?int $usuarioEsBot = null): array
+    {
+        $sesion = $this->repositorio->sesionActiva($idConversacion);
+        $agenteNombre = null;
+        $idAgente = null;
+        if ($sesion !== null) {
+            $idAgente = (int) ($sesion['id_agente'] ?? 0);
+            $agente = $idAgente > 0 ? $this->repositorio->agente($idEmpresa, $idAgente) : null;
+            $agenteNombre = $agente !== null ? (string) $agente['nombre'] : null;
+        }
+
+        $iaActiva = $sesion !== null;
+
+        return [
+            'ia_activa' => $iaActiva,
+            'id_agente' => $idAgente,
+            'agente_nombre' => $agenteNombre,
+            'es_conversacion_ia' => $iaActiva || (int) ($usuarioEsBot ?? 0) === 1,
+            'estado' => $sesion['estado'] ?? null,
+            'motivo' => $iaActiva ? 'activa' : 'sin_ia',
+        ];
+    }
+
+    /**
+     * Pasa un chat ya abierto al asistente: responde el pendiente del cliente si lo hay.
+     *
+     * @return array<string, mixed>
+     */
+    public function delegarDesdeAsesor(int $idEmpresa, int $idConversacion, ?int $idAgente, int $idUsuarioOrigen): array
+    {
+        if (! ModulosPlan::permite($idEmpresa, 'ia')) {
+            throw new DomainException('Tu plan no incluye el asistente IA.');
+        }
+
+        $conversacion = conversaciones()->getConversacionProvider()->find($idConversacion);
+        if ($conversacion === null) {
+            throw new DomainException('No encontramos esa conversación.');
+        }
+        if ((int) ($conversacion->id_empresa ?? 0) !== $idEmpresa) {
+            throw new DomainException('Esa conversación no es de tu empresa.');
+        }
+        if ((int) ($conversacion->id_estado ?? 0) === 2) {
+            throw new DomainException('La conversación ya está finalizada.');
+        }
+
+        $agente = $this->resolverAgente($idEmpresa, $idAgente);
+        if ($this->repositorio->conexion($idEmpresa) === null) {
+            throw new DomainException('Conecta tu cuenta de OpenAI en Asistente IA.');
+        }
+
+        bot_flujos()->pausarPorAsesor($idConversacion);
+
+        $idBot = $this->usuarioAsistente($idEmpresa);
+        if ((int) ($conversacion->id_usuario ?? 0) !== $idBot) {
+            conversaciones()->transferirConversacion($idConversacion, $idBot, $idUsuarioOrigen > 0 ? $idUsuarioOrigen : null);
+        }
+
+        $this->repositorio->terminarSesiones($idConversacion, 'terminada');
+        $this->repositorio->crearSesion($idEmpresa, $idConversacion, (int) $agente['id'], null);
+
+        if ($this->ultimoMensajeEsDelCliente($idConversacion)) {
+            $texto = $this->ultimoTextoCliente($idConversacion);
+            if ($texto !== '') {
+                $this->alRecibirMensaje($idEmpresa, $idConversacion, $texto);
+            }
+        }
+
+        return $this->metaConversacion($idEmpresa, $idConversacion, 1);
+    }
+
+    /** La persona retoma el chat: la IA deja de contestar. @return array<string, mixed> */
+    public function retirarPorAsesor(int $idEmpresa, int $idConversacion, int $idUsuario): array
+    {
+        $conversacion = conversaciones()->getConversacionProvider()->find($idConversacion);
+        if ($conversacion === null) {
+            throw new DomainException('No encontramos esa conversación.');
+        }
+        if ((int) ($conversacion->id_empresa ?? 0) !== $idEmpresa) {
+            throw new DomainException('Esa conversación no es de tu empresa.');
+        }
+
+        $this->repositorio->terminarSesiones($idConversacion, 'pausada', 'Una persona tomó el chat');
+
+        if ((int) ($conversacion->id_usuario ?? 0) !== $idUsuario) {
+            conversaciones()->transferirConversacion($idConversacion, $idUsuario, null);
+        }
+
+        return $this->metaConversacion($idEmpresa, $idConversacion, 0);
+    }
+
     // ───────────── internos ─────────────
+
+    /** @return array<string, mixed> */
+    private function resolverAgente(int $idEmpresa, ?int $idAgente): array
+    {
+        if ($idAgente !== null && $idAgente > 0) {
+            $agente = $this->repositorio->agente($idEmpresa, $idAgente);
+            if ($agente === null) {
+                throw new DomainException('No encontramos ese asistente.');
+            }
+            if (! $agente['activo']) {
+                throw new DomainException('Ese asistente está apagado.');
+            }
+
+            return $agente;
+        }
+
+        foreach ($this->repositorio->agentes($idEmpresa) as $agente) {
+            if ($agente['activo']) {
+                return $agente;
+            }
+        }
+
+        throw new DomainException('No hay ningún asistente encendido.');
+    }
+
+    private function ultimoMensajeEsDelCliente(int $idConversacion): bool
+    {
+        $fila = db_connect()->table('mensaje')
+            ->select('contesta')
+            ->where('id_conversacion', $idConversacion)->where('deleted_at', null)
+            ->orderBy('id', 'DESC')->get(1)->getRowArray();
+
+        return ($fila['contesta'] ?? '') === 'cliente';
+    }
+
+    private function ultimoTextoCliente(int $idConversacion): string
+    {
+        $fila = db_connect()->table('mensaje')
+            ->select('mensaje')
+            ->where('id_conversacion', $idConversacion)->where('deleted_at', null)->where('contesta', 'cliente')
+            ->orderBy('id', 'DESC')->get(1)->getRowArray();
+
+        return trim((string) ($fila['mensaje'] ?? ''));
+    }
 
     /**
      * Avisa al cliente (si el agente tiene mensaje de traspaso) y sigue el reparto por la salida «humano».

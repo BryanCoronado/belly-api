@@ -30,6 +30,9 @@ class AgenteIaUseCase
     private const PRUEBAS_POR_MINUTO = 20;
     private const CONEXIONES_POR_MINUTO = 5;
 
+    /** Colores que puede llevar cada asistente (lista y chats). */
+    private const COLORES = ['#c026d3', '#00a884', '#2563eb', '#ea580c', '#0d9488', '#7c3aed', '#e11d48', '#ca8a04'];
+
     private AgenteRepositorio $repositorio;
     private ModeloLenguaje $modelo;
 
@@ -54,6 +57,7 @@ class AgenteIaUseCase
 
         return [
             'conexion' => $this->conexionVisible($idEmpresa),
+            'llaves' => $this->repositorio->llaves($idEmpresa),
             'reparto_en_plan' => $reparto['en_plan'],
             'agentes' => $agentes,
             'modelos' => Indicaciones::MODELOS,
@@ -97,7 +101,7 @@ class AgenteIaUseCase
     }
 
     /** @return array{conectada: bool, pista: ?string, verificada_at: ?string} */
-    public function conectar(mixed $apiKey): array
+    public function conectar(mixed $apiKey, mixed $nombre = null): array
     {
         $idEmpresa = $this->idEmpresa();
         $llave = is_string($apiKey) ? (preg_replace('/\s+/', '', $apiKey) ?? '') : '';
@@ -105,11 +109,26 @@ class AgenteIaUseCase
             throw new DomainException('Esa no parece una llave de OpenAI. Debe empezar con «sk-» y no llevar espacios.');
         }
         $this->frenar('ia-conectar-' . $idEmpresa, self::CONEXIONES_POR_MINUTO, 'Probaste muchas llaves seguidas. Espera un minuto e inténtalo de nuevo.');
+        if (count($this->repositorio->llaves($idEmpresa)) >= 8) {
+            throw new DomainException('Puedes guardar hasta 8 llaves. Borra una para agregar otra.');
+        }
 
         $this->modelo->verificar($llave);
-        $this->repositorio->guardarConexion($idEmpresa, $llave, 'sk-…' . substr($llave, -4));
+        $etiqueta = preg_replace('/\s+/u', ' ', trim((string) $nombre)) ?? '';
+        if ($etiqueta === '') {
+            $etiqueta = 'Llave ' . (count($this->repositorio->llaves($idEmpresa)) + 1);
+        }
+        $this->repositorio->crearLlave($idEmpresa, mb_substr($etiqueta, 0, 40), $llave, 'sk-…' . substr($llave, -4));
 
-        return $this->conexionVisible($idEmpresa);
+        return $this->conexionVisible($idEmpresa) + ['llaves' => $this->repositorio->llaves($idEmpresa)];
+    }
+
+    public function eliminarLlave(int $id): array
+    {
+        $idEmpresa = $this->idEmpresa();
+        $this->repositorio->eliminarLlave($idEmpresa, $id);
+
+        return $this->conexionVisible($idEmpresa) + ['llaves' => $this->repositorio->llaves($idEmpresa)];
     }
 
     public function desconectar(): void
@@ -271,13 +290,11 @@ class AgenteIaUseCase
     /** @return list<array{id: int, nombre: string, activo: bool, listo: bool}> */
     public function resumenes(int $idEmpresa): array
     {
-        $conectada = $this->repositorio->conexion($idEmpresa) !== null;
-
-        return array_map(static fn (array $a): array => [
+        return array_map(fn (array $a): array => [
             'id' => $a['id'],
             'nombre' => $a['nombre'],
             'activo' => $a['activo'],
-            'listo' => $a['activo'] && $conectada,
+            'listo' => $a['activo'] && $this->repositorio->conexionDeAgente($idEmpresa, $a) !== null,
         ], $this->repositorio->agentes($idEmpresa));
     }
 
@@ -285,7 +302,7 @@ class AgenteIaUseCase
     {
         $agente = $this->repositorio->agente($idEmpresa, $idAgente);
 
-        return $agente !== null && $agente['activo'] && $this->repositorio->conexion($idEmpresa) !== null;
+        return $agente !== null && $agente['activo'] && $this->repositorio->conexionDeAgente($idEmpresa, $agente) !== null;
     }
 
     // ───────────── internos ─────────────
@@ -360,7 +377,33 @@ class AgenteIaUseCase
             'mensaje_traspaso' => $mensaje === '' ? null : $mensaje,
             'temperatura' => round(max(0, min(1, (float) ($d['temperatura'] ?? 0.4))), 2),
             'herramientas' => ConfigHerramientas::normalizar($d['herramientas'] ?? null),
+            'color' => $this->color($d['color'] ?? '#c026d3'),
+            'id_llave' => $this->idLlave($d['id_llave'] ?? null),
         ];
+    }
+
+    private function color(mixed $valor): string
+    {
+        $color = is_string($valor) ? strtolower(trim($valor)) : '';
+        if (! in_array($color, self::COLORES, true)) {
+            return '#c026d3';
+        }
+
+        return $color;
+    }
+
+    private function idLlave(mixed $valor): ?int
+    {
+        $id = is_numeric($valor) ? (int) $valor : 0;
+        if ($id <= 0) {
+            return null;
+        }
+        $ids = array_column($this->repositorio->llaves($this->idEmpresa()), 'id');
+        if (! in_array($id, $ids, true)) {
+            throw new DomainException('Elige una llave de OpenAI de tu lista.');
+        }
+
+        return $id;
     }
 
     /** @return array{0: string, 1: string} */

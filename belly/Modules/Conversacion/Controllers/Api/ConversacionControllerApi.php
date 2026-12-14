@@ -40,6 +40,27 @@ class ConversacionControllerApi extends BaseController
         ];
     }
 
+    public function bandejaIa()
+    {
+        if (! Autorizacion::esAdministradorEmpresa()) {
+            return $this->respond(['success' => false, 'message' => 'Solo el administrador puede ver la bandeja del asistente IA.'], 403);
+        }
+
+        try {
+            $result = conversaciones()->listarBandejaIa(array_merge([
+                'search' => $this->request->getGet('search'),
+            ], $this->filtrosClienteCrm()), max(1, (int) ($this->request->getGet('page') ?? 1)));
+
+            return $this->respond([
+                'success' => true,
+                'data' => $result['data'],
+                'pagination' => $result['pagination'],
+            ]);
+        } catch (\Throwable $e) {
+            return $this->respond(['success' => false, 'message' => $e->getMessage()], 400);
+        }
+    }
+
     public function supervision()
     {
         if (! Autorizacion::esAdministradorEmpresa()) {

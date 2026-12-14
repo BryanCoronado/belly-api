@@ -46,7 +46,7 @@ class RespondedorIa
         ?int $idConversacion = null,
         ?callable $enviarFoto = null
     ): array {
-        $conexion = $this->repositorio->conexion($idEmpresa);
+        $conexion = $this->repositorio->conexionDeAgente($idEmpresa, $agente);
         if ($conexion === null) {
             throw new DomainException('Primero conecta tu cuenta de OpenAI.');
         }

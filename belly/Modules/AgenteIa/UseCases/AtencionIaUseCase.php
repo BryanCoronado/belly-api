@@ -65,7 +65,7 @@ class AtencionIaUseCase
         }
 
         $agente = $this->repositorio->agente($idEmpresa, (int) $sesion['id_agente']);
-        if ($agente === null || ! $agente['activo'] || $this->repositorio->conexion($idEmpresa) === null) {
+        if ($agente === null || ! $agente['activo'] || $this->repositorio->conexionDeAgente($idEmpresa, $agente) === null) {
             $this->traspasar($idEmpresa, $sesion, null, 'El asistente está apagado o sin conexión con OpenAI', $texto, $cadena);
 
             return true;
@@ -178,7 +178,7 @@ class AtencionIaUseCase
         }
 
         $agente = $this->resolverAgente($idEmpresa, $idAgente);
-        if ($this->repositorio->conexion($idEmpresa) === null) {
+        if ($this->repositorio->conexionDeAgente($idEmpresa, $agente) === null) {
             throw new DomainException('Conecta tu cuenta de OpenAI en Asistente IA.');
         }
 

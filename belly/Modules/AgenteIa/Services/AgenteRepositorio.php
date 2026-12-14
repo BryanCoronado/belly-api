@@ -9,23 +9,89 @@ class AgenteRepositorio
 {
     // ───────────── conexión con OpenAI ─────────────
 
-    /** @return array{api_key: string, pista: string, verificada_at: ?string}|null */
+    /** @return array{api_key: string, pista: string, verificada_at: ?string, id?: int, nombre?: string}|null */
     public function conexion(int $idEmpresa): ?array
     {
+        if (db_connect()->tableExists('ia_llave')) {
+            $fila = db_connect()->table('ia_llave')->where('id_empresa', $idEmpresa)->orderBy('id', 'ASC')->get(1)->getRowArray();
+            if ($fila !== null) {
+                return $this->descifrarLlave($idEmpresa, $fila);
+            }
+        }
+
         $fila = db_connect()->table('ia_conexion')->where('id_empresa', $idEmpresa)->get()->getRowArray();
         if ($fila === null) {
             return null;
         }
 
-        try {
-            $llave = service('encrypter')->decrypt(base64_decode((string) $fila['api_key'], true) ?: '');
-        } catch (\Throwable $e) {
-            log_message('error', '[IA] No se pudo leer la llave guardada de la empresa ' . $idEmpresa . ': ' . $e->getMessage());
+        return $this->descifrarLlave($idEmpresa, $fila);
+    }
 
-            return null;
+    /** Llave concreta del asistente, o la primera de la empresa si no eligió una. */
+    public function conexionDeAgente(int $idEmpresa, array $agente): ?array
+    {
+        $idLlave = (int) ($agente['id_llave'] ?? 0);
+        if ($idLlave > 0 && db_connect()->tableExists('ia_llave')) {
+            $fila = db_connect()->table('ia_llave')->where('id_empresa', $idEmpresa)->where('id', $idLlave)->get()->getRowArray();
+            if ($fila !== null) {
+                return $this->descifrarLlave($idEmpresa, $fila);
+            }
         }
 
-        return ['api_key' => $llave, 'pista' => (string) $fila['pista'], 'verificada_at' => $fila['verificada_at']];
+        return $this->conexion($idEmpresa);
+    }
+
+    /** @return list<array{id: int, nombre: string, pista: string, verificada_at: ?string}> */
+    public function llaves(int $idEmpresa): array
+    {
+        if (! db_connect()->tableExists('ia_llave')) {
+            $una = $this->conexion($idEmpresa);
+
+            return $una === null ? [] : [[
+                'id' => 0,
+                'nombre' => 'Principal',
+                'pista' => (string) $una['pista'],
+                'verificada_at' => $una['verificada_at'],
+            ]];
+        }
+
+        $filas = db_connect()->table('ia_llave')
+            ->select('id, nombre, pista, verificada_at')
+            ->where('id_empresa', $idEmpresa)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        return array_map(static fn (array $f): array => [
+            'id' => (int) $f['id'],
+            'nombre' => (string) $f['nombre'],
+            'pista' => (string) $f['pista'],
+            'verificada_at' => $f['verificada_at'],
+        ], $filas);
+    }
+
+    public function crearLlave(int $idEmpresa, string $nombre, string $apiKey, string $pista): int
+    {
+        $datos = [
+            'nombre' => $nombre,
+            'api_key' => base64_encode(service('encrypter')->encrypt($apiKey)),
+            'pista' => $pista,
+            'verificada_at' => date('Y-m-d H:i:s'),
+        ];
+        db_connect()->table('ia_llave')->insert($datos + ['id_empresa' => $idEmpresa]);
+        $id = (int) db_connect()->insertID();
+        $this->espejarPrimeraEnConexion($idEmpresa);
+
+        return $id;
+    }
+
+    public function eliminarLlave(int $idEmpresa, int $id): void
+    {
+        db_connect()->table('ia_llave')->where('id_empresa', $idEmpresa)->where('id', $id)->delete();
+        if (db_connect()->fieldExists('id_llave', 'agente_ia')) {
+            db_connect()->table('agente_ia')->where('id_empresa', $idEmpresa)->where('id_llave', $id)->update(['id_llave' => null]);
+        }
+        $this->espejarPrimeraEnConexion($idEmpresa);
     }
 
     public function guardarConexion(int $idEmpresa, string $apiKey, string $pista): void
@@ -45,7 +111,56 @@ class AgenteRepositorio
 
     public function eliminarConexion(int $idEmpresa): void
     {
+        if (db_connect()->tableExists('ia_llave')) {
+            db_connect()->table('ia_llave')->where('id_empresa', $idEmpresa)->delete();
+        }
+        if (db_connect()->fieldExists('id_llave', 'agente_ia')) {
+            db_connect()->table('agente_ia')->where('id_empresa', $idEmpresa)->update(['id_llave' => null]);
+        }
         db_connect()->table('ia_conexion')->where('id_empresa', $idEmpresa)->delete();
+    }
+
+    /** @param array<string, mixed> $fila @return array{api_key: string, pista: string, verificada_at: ?string, id: int, nombre: string}|null */
+    private function descifrarLlave(int $idEmpresa, array $fila): ?array
+    {
+        try {
+            $llave = service('encrypter')->decrypt(base64_decode((string) $fila['api_key'], true) ?: '');
+        } catch (\Throwable $e) {
+            log_message('error', '[IA] No se pudo leer la llave de la empresa ' . $idEmpresa . ': ' . $e->getMessage());
+
+            return null;
+        }
+
+        return [
+            'id' => (int) ($fila['id'] ?? 0),
+            'nombre' => (string) ($fila['nombre'] ?? 'Principal'),
+            'api_key' => $llave,
+            'pista' => (string) $fila['pista'],
+            'verificada_at' => $fila['verificada_at'] ?? null,
+        ];
+    }
+
+    /** La primera llave sigue en ia_conexion para código que aún la lee ahí. */
+    private function espejarPrimeraEnConexion(int $idEmpresa): void
+    {
+        $primera = db_connect()->table('ia_llave')->where('id_empresa', $idEmpresa)->orderBy('id', 'ASC')->get(1)->getRowArray();
+        if ($primera === null) {
+            db_connect()->table('ia_conexion')->where('id_empresa', $idEmpresa)->delete();
+
+            return;
+        }
+        $datos = [
+            'api_key' => $primera['api_key'],
+            'pista' => $primera['pista'],
+            'verificada_at' => $primera['verificada_at'],
+            'updated_at' => date('Y-m-d H:i:s'),
+        ];
+        if (db_connect()->table('ia_conexion')->where('id_empresa', $idEmpresa)->countAllResults() > 0) {
+            db_connect()->table('ia_conexion')->where('id_empresa', $idEmpresa)->update($datos);
+
+            return;
+        }
+        db_connect()->table('ia_conexion')->insert($datos + ['id_empresa' => $idEmpresa, 'proveedor' => 'openai']);
     }
 
     // ───────────── agentes ─────────────
@@ -320,6 +435,8 @@ class AgenteRepositorio
         return [
             'id' => (int) $f['id'],
             'nombre' => (string) $f['nombre'],
+            'color' => (string) ($f['color'] ?? '#c026d3'),
+            'id_llave' => isset($f['id_llave']) && $f['id_llave'] !== null ? (int) $f['id_llave'] : null,
             'activo' => (int) $f['activo'] === 1,
             'modelo' => (string) $f['modelo'],
             'instrucciones' => (string) ($f['instrucciones'] ?? ''),
@@ -336,7 +453,7 @@ class AgenteRepositorio
     /** @param array<string, mixed> $d @return array<string, mixed> */
     private function columnas(array $d): array
     {
-        return [
+        $columnas = [
             'nombre' => $d['nombre'],
             'activo' => $d['activo'] ? 1 : 0,
             'modelo' => $d['modelo'],
@@ -349,5 +466,13 @@ class AgenteRepositorio
             'temperatura' => $d['temperatura'],
             'herramientas' => json_encode($d['herramientas'], JSON_UNESCAPED_UNICODE),
         ];
+        if (db_connect()->fieldExists('color', 'agente_ia')) {
+            $columnas['color'] = $d['color'] ?? '#c026d3';
+        }
+        if (db_connect()->fieldExists('id_llave', 'agente_ia')) {
+            $columnas['id_llave'] = $d['id_llave'] ?? null;
+        }
+
+        return $columnas;
     }
 }

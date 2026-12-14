@@ -1897,6 +1897,54 @@ class ConversacionUseCase {
     }
 
     /**
+     * Chats con sesión de asistente IA activa (bandeja separada del admin).
+     *
+     * @param array{search?:?string} $filtros
+     */
+    public function listarBandejaIa(array $filtros = [], int $page = 1): array
+    {
+        $idEmpresa = id_empresa_sesion();
+        if ($idEmpresa === null || $idEmpresa <= 0) {
+            throw new \DomainException('Sesión inválida.');
+        }
+        if (! ModulosPlan::permite($idEmpresa, 'ia')) {
+            return ['data' => [], 'pagination' => ['page' => 1, 'per_page' => 100, 'total' => 0, 'has_next' => false]];
+        }
+
+        $existsIa = 'EXISTS (SELECT 1 FROM agente_ia_sesion s WHERE s.id_conversacion = conversacion.id'
+            . ' AND s.estado = \'activa\' AND s.id_empresa = ' . (int) $idEmpresa . ')';
+
+        $modelo = $this->getConversacionProvider();
+        $modelo
+            ->select($this->selectListadoSidebarChatBaseSql())
+            ->join('cliente', 'cliente.id = conversacion.id_cliente')
+            ->join('cliente_perfil', 'cliente_perfil.id_cliente = cliente.id', 'left')
+            ->join('app', 'app.id = conversacion.id_app', 'left')
+            ->join('usuario', 'usuario.id = conversacion.id_usuario', 'left')
+            ->join('etiqueta', 'etiqueta.id = conversacion.id_etiqueta AND etiqueta.deleted_at IS NULL', 'left')
+            ->where('conversacion.id_empresa', $idEmpresa)
+            ->whereIn('conversacion.id_estado', [1, 3])
+            ->where($existsIa, null, false);
+        $this->excluirArchivadas($modelo);
+        $this->unirDatosCrmCliente($modelo);
+
+        $search = trim((string) ($filtros['search'] ?? ''));
+        if ($search !== '') {
+            $modelo->groupStart()
+                ->like('cliente.telefono', $search)
+                ->orLike('cliente_perfil.nombre', $search)
+                ->orLike('cliente_perfil.apellido', $search)
+                ->orLike('cliente_perfil.nombre_completo', $search)
+                ->groupEnd();
+        }
+
+        $this->aplicarFiltrosClienteCrm($modelo, $filtros);
+        $this->aplicarOrdenUltimoMensajeReciente($modelo);
+
+        return $this->ejecutarListadoPaginadoSidebarChat($modelo, $page);
+    }
+
+    /**
      * Todas las conversaciones de la empresa, para que el administrador supervise.
      *
      * @param array{search?:?string, id_usuario?:mixed, estado?:?string} $filtros estado: activos | finalizados | sin_responder

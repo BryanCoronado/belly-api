@@ -7,6 +7,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static func
     $routes->group('conversacion', ['namespace' => 'Belly\Conversacion\Controllers\Api'], static function ($routes) {
         $routes->get('listar', 'ConversacionControllerApi::listar', ['as' => 'apiv1_conversacion_listar']);
         $routes->get('supervision', 'ConversacionControllerApi::supervision', ['as' => 'apiv1_conversacion_supervision']);
+        $routes->get('bandeja-ia', 'ConversacionControllerApi::bandejaIa', ['as' => 'apiv1_conversacion_bandeja_ia']);
         $routes->get('ver/(:num)', 'ConversacionControllerApi::ver/$1', ['as' => 'apiv1_conversacion_ver']);
         $routes->get('mis-conversaciones', 'ConversacionControllerApi::listarMisConversaciones', ['as' => 'apiv1_conversacion_mis_conversaciones']);
         $routes->get('finalizadas', 'ConversacionControllerApi::listarFinalizadas', ['as' => 'apiv1_conversacion_finalizadas']);

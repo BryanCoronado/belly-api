@@ -15,7 +15,11 @@ class AgenteIaControllerApi extends BaseController
 
     public function conectar()
     {
-        return $this->ejecutar(fn () => agentes_ia()->conectar($this->datos()['api_key'] ?? ''));
+        return $this->ejecutar(function () {
+            $datos = $this->datos();
+
+            return agentes_ia()->conectar($datos['api_key'] ?? '', $datos['nombre'] ?? null);
+        });
     }
 
     public function desconectar()
@@ -23,8 +27,13 @@ class AgenteIaControllerApi extends BaseController
         return $this->ejecutar(static function () {
             agentes_ia()->desconectar();
 
-            return ['conectada' => false];
+            return ['conectada' => false, 'llaves' => []];
         });
+    }
+
+    public function eliminarLlave(int $id)
+    {
+        return $this->ejecutar(static fn () => agentes_ia()->eliminarLlave($id));
     }
 
     public function obtener(int $id)

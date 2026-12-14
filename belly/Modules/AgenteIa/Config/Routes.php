@@ -10,6 +10,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
         $routes->get('/', 'AgenteIaControllerApi::estado', ['as' => 'apiv1_ia']);
         $routes->put('conexion', 'AgenteIaControllerApi::conectar', ['as' => 'apiv1_ia_conectar']);
         $routes->delete('conexion', 'AgenteIaControllerApi::desconectar', ['as' => 'apiv1_ia_desconectar']);
+        $routes->delete('llaves/(:num)', 'AgenteIaControllerApi::eliminarLlave/$1', ['as' => 'apiv1_ia_llave_eliminar']);
 
         $routes->post('agentes', 'AgenteIaControllerApi::crear', ['as' => 'apiv1_ia_agentes_crear']);
         $routes->get('agentes/(:num)', 'AgenteIaControllerApi::obtener/$1', ['as' => 'apiv1_ia_agentes_obtener']);

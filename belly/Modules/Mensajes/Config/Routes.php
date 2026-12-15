@@ -4,10 +4,10 @@ use CodeIgniter\Router\RouteCollection;
 
 $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static function ($routes) {
     $routes->group('mensaje', ['namespace' => 'Belly\Mensajes\Controllers\Api'], static function ($routes) {
-        $routes->post('enviar', 'MensajeController::enviar');
-        $routes->post('enviar-plantilla', 'MensajeController::enviarPlantilla');
-        $routes->get('listar-conversacion/(:num)', 'MensajeController::listarPorConversacion/$1');
-        $routes->post('subir-archivo', 'MensajeController::subirArchivo');
+        $routes->post('enviar', 'MensajeController::enviar', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
+        $routes->post('enviar-plantilla', 'MensajeController::enviarPlantilla', ['filter' => 'permisosFilter:plantillas_mensajes_access,acc_lectura']);
+        $routes->get('listar-conversacion/(:num)', 'MensajeController::listarPorConversacion/$1', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
+        $routes->post('subir-archivo', 'MensajeController::subirArchivo', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
         $routes->get('stickers', 'StickerController::listar');
     });
     

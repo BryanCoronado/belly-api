@@ -4,7 +4,10 @@ use CodeIgniter\Router\RouteCollection;
 
 $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static function ($routes) {
 
-    $routes->group('conversacion', ['namespace' => 'Belly\Conversacion\Controllers\Api'], static function ($routes) {
+    $routes->group('conversacion', [
+        'namespace' => 'Belly\Conversacion\Controllers\Api',
+        'filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura',
+    ], static function ($routes) {
         $routes->get('listar', 'ConversacionControllerApi::listar', ['as' => 'apiv1_conversacion_listar']);
         $routes->get('supervision', 'ConversacionControllerApi::supervision', ['as' => 'apiv1_conversacion_supervision']);
         $routes->get('bandeja-ia', 'ConversacionControllerApi::bandejaIa', ['as' => 'apiv1_conversacion_bandeja_ia']);
@@ -17,6 +20,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static func
         $routes->get('contadores-sidebar', 'ConversacionControllerApi::contadoresSidebar', ['as' => 'apiv1_conversacion_contadores_sidebar']);
         $routes->get('ventas', 'ConversacionControllerApi::listarVentas', ['as' => 'apiv1_conversacion_ventas']);
         $routes->put('abrir/(:num)', 'ConversacionControllerApi::abrir/$1', ['as' => 'apiv1_conversacion_abrir']);
+        $routes->delete('(:num)', 'ConversacionControllerApi::eliminar/$1', ['as' => 'apiv1_conversacion_eliminar']);
         $routes->put('etiqueta/(:num)', 'ConversacionControllerApi::actualizarEtiqueta/$1', ['as' => 'apiv1_conversacion_actualizar_etiqueta']);
         $routes->put('(:num)', 'ConversacionControllerApi::editar/$1', ['as' => 'apiv1_conversacion_editar']);
         $routes->put('temperatura/(:num)', 'ConversacionControllerApi::actualizarTemperatura/$1', ['as' => 'apiv1_conversacion_actualizar_temperatura']);

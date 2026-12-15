@@ -4,15 +4,15 @@ namespace Belly\AgenteIa\Domain;
 
 /**
  * Qué herramientas usa un asistente y cómo: los datos que pide para identificar lo que busca el cliente
- * (placa y VIN en repuestos, talla en ropa, nada en servicios…), si lee fotos, si envía fotos de productos,
+ * (talla, código, medida, o ninguno), si lee fotos, si envía fotos de productos,
  * cómo trata el stock y la venta por mayor, y las frases fijas que usa al pasar el chat.
  */
 final class ConfigHerramientas
 {
     public const MAX_CAMPOS = 8;
     public const TIPOS = ['identificador', 'dato'];
-    /** texto = cualquier cosa · numero = año, talla numérica… · placa y vin se validan con su formato. */
-    public const FORMATOS = ['texto', 'numero', 'placa', 'vin'];
+    /** texto = cualquier cosa · numero = cantidades, tallas, años. */
+    public const FORMATOS = ['texto', 'numero'];
 
     private const MENSAJE_SIN_RESULTADO = 'No lo encuentro en lo que tengo registrado, te paso con una persona de nuestro equipo.';
     private const MENSAJE_SOLO_MENOR = 'Ese producto solo lo vendemos por unidad, te paso con una persona para cotizarte por cantidad.';
@@ -58,20 +58,12 @@ final class ConfigHerramientas
             ],
             'repuestos' => [
                 'nombre' => 'Productos que dependen del cliente',
-                'descripcion' => 'Primero pide un dato del cliente (por ejemplo placa, modelo o talla) y solo ofrece lo que le corresponde. Ejemplo: repuestos de vehículos.',
+                'descripcion' => 'Pide los datos que tú definas (talla, código, medida) y solo ofrece lo que le corresponde a ese cliente.',
                 'config' => array_merge($base, [
-                    'campos' => [
-                        ['clave' => 'placa', 'etiqueta' => 'Placa', 'tipo' => 'identificador', 'formato' => 'placa', 'prefijo' => null],
-                        ['clave' => 'vin', 'etiqueta' => 'VIN', 'tipo' => 'identificador', 'formato' => 'vin', 'prefijo' => 10],
-                        ['clave' => 'marca', 'etiqueta' => 'Marca', 'tipo' => 'dato', 'formato' => 'texto', 'prefijo' => null],
-                        ['clave' => 'modelo', 'etiqueta' => 'Modelo', 'tipo' => 'dato', 'formato' => 'texto', 'prefijo' => null],
-                        ['clave' => 'anio', 'etiqueta' => 'Año', 'tipo' => 'dato', 'formato' => 'numero', 'prefijo' => null],
-                        ['clave' => 'motor', 'etiqueta' => 'Motor', 'tipo' => 'dato', 'formato' => 'texto', 'prefijo' => null],
-                    ],
+                    'campos' => [],
                     'leer_fotos' => true,
                     'venta_mayor' => true,
                     'registrar_faltantes' => true,
-                    'nombre_faltantes' => 'Placas nuevas por registrar',
                 ]),
             ],
         ];

@@ -186,6 +186,17 @@ class ConversacionControllerApi extends BaseController
         ]);
     }
 
+    public function eliminar(int $id)
+    {
+        try {
+            $resultado = conversaciones()->eliminarCompleto($id);
+
+            return $this->respond(['success' => true, 'data' => $resultado]);
+        } catch (\Throwable $e) {
+            return $this->respond(['success' => false, 'message' => $e->getMessage()], 400);
+        }
+    }
+
     public function archivar(int $id)
     {
         try {

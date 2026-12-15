@@ -168,6 +168,8 @@ class ConversacionUseCase {
             log_message('warning', '[LISTADO SIDEBAR] ultimo batch: ' . $e->getMessage());
         }
 
+        $etiquetasPorCliente = $this->etiquetasDeClientes($rows);
+
         $iaPorId = [];
         $idEmpresaPlan = id_empresa_sesion();
         if ($idEmpresaPlan !== null && ModulosPlan::permite($idEmpresaPlan, 'ia')) {
@@ -197,6 +199,7 @@ class ConversacionUseCase {
             $row->ia_id_agente = $ia['id_agente'] ?? null;
             $row->ia_agente_nombre = $ia['agente_nombre'] ?? null;
             $row->ia_agente_color = $ia['agente_color'] ?? null;
+            $row->etiquetas = $etiquetasPorCliente[(int) ($row->id_cliente ?? 0)] ?? [];
         }
 
         return $rows;
@@ -953,6 +956,97 @@ class ConversacionUseCase {
         $this->aplicarOrdenUltimoMensajeReciente($conversacion_model);
 
         return $this->ejecutarListadoPaginadoSidebarChat($conversacion_model, $page);
+    }
+
+    /**
+     * Borra el chat y sus mensajes. Si además puede eliminar clientes, borra al cliente
+     * y los otros chats de ese mismo número.
+     */
+    public function eliminarCompleto(int $id): array
+    {
+        $this->exigirAcceso($id);
+        $this->exigirPermiso('mod_conversaciones_chat_access', 'acc_eliminar', 'No tienes permiso para eliminar chats.');
+
+        $conversacion = $this->getConversacionProvider()->find($id);
+        if ($conversacion === null) {
+            throw new \Exception('Conversación no encontrada');
+        }
+
+        $idCliente = (int) ($conversacion->id_cliente ?? 0);
+        $borraCliente = $idCliente > 0 && $this->tienePermiso('mod_leads_clientes_access', 'acc_eliminar');
+        $ids = [$id];
+        if ($borraCliente) {
+            foreach ($this->getConversacionProvider()->where('id_cliente', $idCliente)->findAll() as $otra) {
+                $ids[] = (int) $otra->id;
+            }
+            $ids = array_values(array_unique($ids));
+        }
+
+        $mensajes = model('MensajeModel');
+        $conversaciones = $this->getConversacionProvider();
+        foreach ($ids as $idConversacion) {
+            $mensajes->where('id_conversacion', $idConversacion)->delete();
+            $conversaciones->delete($idConversacion);
+        }
+
+        if ($borraCliente) {
+            clientes()->eliminarCliente($idCliente);
+        }
+
+        return ['id' => $id, 'cliente_eliminado' => $borraCliente];
+    }
+
+    private function exigirPermiso(string $alias, string $accion, string $mensaje): void
+    {
+        if (! $this->tienePermiso($alias, $accion)) {
+            throw new \Exception($mensaje);
+        }
+    }
+
+    private function tienePermiso(string $alias, string $accion): bool
+    {
+        if (Autorizacion::esAdministradorEmpresa() || Autorizacion::esOperadorPlataforma()) {
+            return true;
+        }
+
+        return service_permiso()->tienePermiso($alias, $accion);
+    }
+
+    /**
+     * @param list<object> $rows
+     * @return array<int, list<array{id:int,nombre:string,color:string}>>
+     */
+    private function etiquetasDeClientes(array $rows): array
+    {
+        $ids = [];
+        foreach ($rows as $row) {
+            $id = (int) ($row->id_cliente ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        $ids = array_values(array_unique($ids));
+        if ($ids === [] || ! db_connect()->tableExists('cliente_etiqueta')) {
+            return [];
+        }
+
+        $porCliente = [];
+        $filas = db_connect()->table('cliente_etiqueta')
+            ->select('cliente_etiqueta.id_cliente, etiqueta.id, etiqueta.nombre, etiqueta.color')
+            ->join('etiqueta', 'etiqueta.id = cliente_etiqueta.id_etiqueta AND etiqueta.deleted_at IS NULL')
+            ->whereIn('cliente_etiqueta.id_cliente', $ids)
+            ->orderBy('etiqueta.nombre', 'ASC')
+            ->get()
+            ->getResultArray();
+        foreach ($filas as $fila) {
+            $porCliente[(int) $fila['id_cliente']][] = [
+                'id' => (int) $fila['id'],
+                'nombre' => (string) $fila['nombre'],
+                'color' => (string) ($fila['color'] ?: '#64748b'),
+            ];
+        }
+
+        return $porCliente;
     }
 
     public function fijarArchivado(int $id, bool $archivado): void

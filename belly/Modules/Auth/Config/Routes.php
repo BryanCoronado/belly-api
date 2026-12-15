@@ -14,6 +14,7 @@ $routes->group('v1', ['filter' => 'authFilter'], static function ($routes) {
         $routes->get('logout', 'AuthController::logout', ['as' => 'apiv1_auth_logout']);
         $routes->post('token-descarga', 'AuthController::tokenDescarga', ['as' => 'apiv1_auth_token_descarga']);
         $routes->get('tiempo-real', 'AuthController::tiempoReal', ['as' => 'apiv1_auth_tiempo_real']);
+        $routes->post('presencia', 'AuthController::presencia', ['as' => 'apiv1_auth_presencia']);
         $routes->post('impersonar/(:num)', 'AuthController::impersonar/$1', ['as' => 'apiv1_auth_impersonar']);
         $routes->post('dispositivos', 'AuthController::registrarDispositivo', ['as' => 'apiv1_auth_dispositivos_registrar']);
         $routes->put('dispositivos/activo', 'AuthController::marcarDispositivoActivo', ['as' => 'apiv1_auth_dispositivos_activo']);

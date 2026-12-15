@@ -18,6 +18,18 @@ class EmpresaControllerApi extends BaseController
         }
     }
 
+    public function presencia()
+    {
+        try {
+            return $this->response->setJSON([
+                'success' => true,
+                'data' => (new \Belly\Configuracion\UseCases\PresenciaUseCase())->listar(),
+            ]);
+        } catch (\Throwable $e) {
+            return $this->responderError($e);
+        }
+    }
+
     public function leerModo()
     {
         try {

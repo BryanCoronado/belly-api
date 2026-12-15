@@ -271,6 +271,16 @@ class AuthController extends BaseController
         ], 200);
     }
 
+    /** El CRM avisa cada pocos segundos en qué pantalla está, para el panel del dueño. */
+    public function presencia()
+    {
+        $datos = $this->request->getJSON(true);
+        $ruta = is_array($datos) ? (string) ($datos['ruta'] ?? '') : '';
+        (new \Belly\Configuracion\UseCases\PresenciaUseCase())->registrar($ruta);
+
+        return $this->respond(['success' => true], 200);
+    }
+
     public function logout()
     {
         $usuario  = auth()->getUsuario();

@@ -1362,6 +1362,16 @@ class ConversacionUseCase {
             throw new \Exception('Conversación no encontrada');
         }
 
+        // El dueño (o un admin) entra a mirar con la sesión de otra persona: no abre ni marca leído.
+        if (function_exists('auth') && auth()->impersonando()) {
+            return [
+                'message' => 'Estás mirando: el chat sigue como estaba.',
+                'id' => $conversacion_entity->id,
+                'id_estado' => $conversacion_entity->id_estado,
+                'mensajes_marcados_leidos' => 0,
+            ];
+        }
+
         // Siempre marcar mensajes del cliente como leídos (estado 3 -> 4) al entrar al chat
         $mensaje_model = model('MensajeModel');
         $mensaje_model

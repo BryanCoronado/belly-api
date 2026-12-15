@@ -59,6 +59,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static fun
 $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static function ($routes) {
     $routes->group('configuracion', ['namespace' => 'Belly\Configuracion\Controllers\Api'], static function ($routes) {
         $routes->get('empresas', 'EmpresaControllerApi::listar', ['as' => 'apiv1_empresas']);
+        $routes->get('presencia', 'EmpresaControllerApi::presencia', ['as' => 'apiv1_presencia']);
         $routes->put('empresas/(:num)/estado', 'EmpresaControllerApi::cambiarEstado/$1', ['as' => 'apiv1_empresas_estado']);
         $routes->put('empresas/(:num)/clave', 'EmpresaControllerApi::cambiarClave/$1', ['as' => 'apiv1_empresas_clave']);
         $routes->post('empresas/(:num)/entrar', 'EmpresaControllerApi::entrarComo/$1', ['as' => 'apiv1_empresas_entrar']);

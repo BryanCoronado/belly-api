@@ -959,8 +959,8 @@ class ConversacionUseCase {
     }
 
     /**
-     * Borra el chat y sus mensajes. Si además puede eliminar clientes, borra al cliente
-     * y los otros chats de ese mismo número.
+     * Borra para siempre el chat, su cliente y todo lo de ese cliente: sus otros chats,
+     * mensajes, perfil, etiquetas, citas, pedidos y sesiones de IA o flujos.
      */
     public function eliminarCompleto(int $id): array
     {
@@ -972,28 +972,55 @@ class ConversacionUseCase {
             throw new \Exception('Conversación no encontrada');
         }
 
+        $db = db_connect();
         $idCliente = (int) ($conversacion->id_cliente ?? 0);
-        $borraCliente = $idCliente > 0 && $this->tienePermiso('mod_leads_clientes_access', 'acc_eliminar');
         $ids = [$id];
-        if ($borraCliente) {
-            foreach ($this->getConversacionProvider()->where('id_cliente', $idCliente)->findAll() as $otra) {
-                $ids[] = (int) $otra->id;
+        if ($idCliente > 0) {
+            foreach ($db->table('conversacion')->select('id')->where('id_cliente', $idCliente)->get()->getResultArray() as $fila) {
+                $ids[] = (int) $fila['id'];
             }
-            $ids = array_values(array_unique($ids));
         }
+        $ids = array_values(array_unique($ids));
 
-        $mensajes = model('MensajeModel');
-        $conversaciones = $this->getConversacionProvider();
-        foreach ($ids as $idConversacion) {
-            $mensajes->where('id_conversacion', $idConversacion)->delete();
-            $conversaciones->delete($idConversacion);
+        $porConversacion = ['mensaje', 'agente_ia_sesion', 'flujo_sesion', 'flujo_registro', 'ia_pendiente', 'conversacion_venta', 'conversacion_campania_meta'];
+        $porCliente = ['cita', 'pedido_catalogo', 'cliente_etiqueta', 'envio_masivo_destinatario', 'conversacion_venta', 'cliente_perfil'];
+
+        $db->transException(true)->transStart();
+        if ($db->tableExists('cita')) {
+            $citas = $db->table('cita')->select('id')->groupStart()->whereIn('id_conversacion', $ids);
+            if ($idCliente > 0) {
+                $citas->orWhere('id_cliente', $idCliente);
+            }
+            $idsCita = array_map('intval', array_column($citas->groupEnd()->get()->getResultArray(), 'id'));
+            $this->borrarDe($db, 'recordatorio', 'id_cita', $idsCita);
         }
-
-        if ($borraCliente) {
-            clientes()->eliminarCliente($idCliente);
+        foreach ($porConversacion as $tabla) {
+            $this->borrarDe($db, $tabla, 'id_conversacion', $ids);
         }
+        foreach (['cita', 'pedido_catalogo'] as $tabla) {
+            $this->borrarDe($db, $tabla, 'id_conversacion', $ids);
+        }
+        $db->table('conversacion')->whereIn('id', $ids)->delete();
+        if ($idCliente > 0) {
+            foreach ($porCliente as $tabla) {
+                $this->borrarDe($db, $tabla, 'id_cliente', [$idCliente]);
+            }
+            $db->table('cliente')->where('id', $idCliente)->delete();
+        }
+        $db->transComplete();
 
-        return ['id' => $id, 'cliente_eliminado' => $borraCliente];
+        return ['id' => $id, 'cliente_eliminado' => $idCliente > 0, 'chats_eliminados' => count($ids)];
+    }
+
+    /**
+     * @param list<int> $ids
+     */
+    private function borrarDe($db, string $tabla, string $columna, array $ids): void
+    {
+        if ($ids === [] || ! $db->tableExists($tabla) || ! $db->fieldExists($columna, $tabla)) {
+            return;
+        }
+        $db->table($tabla)->whereIn($columna, $ids)->delete();
     }
 
     private function exigirPermiso(string $alias, string $accion, string $mensaje): void

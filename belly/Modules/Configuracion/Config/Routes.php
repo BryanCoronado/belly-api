@@ -17,6 +17,7 @@ $routes->group('v1', ['filter' => 'authFilter'], static function ($routes) {
         $routes->get('cupo', 'EmpresaControllerApi::leerCupo', ['as' => 'apiv1_empresa_cupo']);
         $routes->get('app-asesor', 'EmpresaControllerApi::leerAppAsesor', ['as' => 'apiv1_empresa_app_asesor']);
     });
+    $routes->get('tutoriales', '\Belly\Configuracion\Controllers\Api\TutorialControllerApi::publicados', ['as' => 'apiv1_tutoriales']);
 });
 
 $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:admin']], static function ($routes) {
@@ -79,6 +80,11 @@ $routes->group('v1', ['filter' => ['authFilter', 'rolFilter:operador']], static 
         $routes->get('pagos', 'PagoControllerApi::listar', ['as' => 'apiv1_pagos']);
         $routes->post('pagos', 'PagoControllerApi::crear', ['as' => 'apiv1_pagos_crear']);
         $routes->put('pagos/(:num)', 'PagoControllerApi::marcar/$1', ['as' => 'apiv1_pagos_marcar']);
+        $routes->get('tutoriales', 'TutorialControllerApi::listar', ['as' => 'apiv1_tutoriales_todos']);
+        $routes->post('tutoriales', 'TutorialControllerApi::crear', ['as' => 'apiv1_tutoriales_crear']);
+        $routes->put('tutoriales/orden', 'TutorialControllerApi::ordenar', ['as' => 'apiv1_tutoriales_orden']);
+        $routes->put('tutoriales/(:num)', 'TutorialControllerApi::actualizar/$1', ['as' => 'apiv1_tutoriales_actualizar']);
+        $routes->delete('tutoriales/(:num)', 'TutorialControllerApi::eliminar/$1', ['as' => 'apiv1_tutoriales_eliminar']);
     });
 });
 

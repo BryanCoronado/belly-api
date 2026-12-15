@@ -104,6 +104,9 @@ class ClienteUseCase {
         if ($existente === null && $waUserId !== '') {
             $existente = $cliente_model->where('id_empresa', $idEmpresa)->where('wa_user_id', $waUserId)->first();
         }
+        if ($existente === null) {
+            $existente = $this->restaurarClienteBorrado($cliente_model, $idEmpresa, $telefono, $waUserId);
+        }
 
         if ($existente !== null) {
             $updates = [];
@@ -368,6 +371,43 @@ class ClienteUseCase {
     }
 
     /**
+     * Los índices únicos (empresa+teléfono, empresa+wa_user_id) también cuentan las filas borradas,
+     * así que un cliente borrado que vuelve a escribir se reactiva en lugar de insertarse de nuevo.
+     *
+     * @param \CodeIgniter\Model $cliente_model
+     */
+    private function restaurarClienteBorrado($cliente_model, int $idEmpresa, ?string $telefono, string $waUserId): ?object
+    {
+        if ($idEmpresa <= 0) {
+            return null;
+        }
+
+        $borrado = null;
+        foreach (['telefono' => (string) $telefono, 'wa_user_id' => $waUserId] as $campo => $valor) {
+            if ($valor === '') {
+                continue;
+            }
+            $borrado = $cliente_model->onlyDeleted()->where('id_empresa', $idEmpresa)->where($campo, $valor)->first();
+            if ($borrado !== null) {
+                break;
+            }
+        }
+        if ($borrado === null) {
+            return null;
+        }
+
+        $id = (int) $borrado->id;
+        $cliente_model->builder()->where('id', $id)->update(['deleted_at' => null]);
+        $this->getClientePerfilProvider()->builder()
+            ->where('id_cliente', $id)
+            ->where('deleted_at IS NOT NULL', null, false)
+            ->update(['deleted_at' => null]);
+        log_message('info', '[CLIENTE] Restaurado el cliente borrado ' . $id . ' de la empresa ' . $idEmpresa . ' porque volvió a escribir.');
+
+        return $cliente_model->find($id);
+    }
+
+    /**
      * @param \CodeIgniter\Model $cliente_model
      */
     private function buscarClienteWhatsappExistente($cliente_model, ?string $telefono, string $waUserId, int $idEmpresa): ?object
@@ -508,6 +548,15 @@ class ClienteUseCase {
                 'id' => $cliente_existente->id,
                 'telefono' => $cliente_existente->telefono,
                 'mensaje' => 'El cliente ya existe.'
+            ];
+        }
+
+        $restaurado = $this->restaurarClienteBorrado($cliente_model, $idEmpresa, (string) $datos['telefono'], '');
+        if ($restaurado !== null) {
+            return [
+                'id' => (int) $restaurado->id,
+                'telefono' => $restaurado->telefono,
+                'mensaje' => 'Cliente restaurado correctamente.',
             ];
         }
 

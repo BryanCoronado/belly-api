@@ -28,6 +28,7 @@ use DateTimeImmutable;
  * Acciones (no se envían al cliente; las ejecuta quien corre el flujo):
  *   asignar      {modo, asesor_id}            pasar el chat a un asesor (ver Asignacion::pedido)
  *   temperatura  {valor}                      marcar frío / tibio / caliente
+ *   ia           {id_agente}                  el flujo termina y sigue un asistente de IA (siempre el último)
  *
  * En el texto de «Pasar a un asesor» se puede usar {{asesor}}: llega como MARCA_ASESOR
  * y quien ejecuta la asignación la cambia por el nombre real.
@@ -259,6 +260,13 @@ final class MotorFlujo
                 case TiposNodo::ASESOR:
                     $mensajes[] = Asignacion::pedido($datos);
                     array_push($mensajes, ...$this->mensajeFinal($datos, $vars + ['asesor' => self::MARCA_ASESOR]));
+
+                    return $this->cerrar($estado, $mensajes, 'derivada');
+
+                case TiposNodo::IA:
+                    array_push($mensajes, ...$this->mensajeFinal($datos, $vars));
+                    $idAgente = (int) ($datos['id_agente'] ?? 0);
+                    $mensajes[] = ['tipo' => 'ia', 'id_agente' => $idAgente > 0 ? $idAgente : null];
 
                     return $this->cerrar($estado, $mensajes, 'derivada');
 

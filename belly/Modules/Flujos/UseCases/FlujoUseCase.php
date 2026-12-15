@@ -6,6 +6,7 @@ use Belly\Flujos\Domain\Asignacion;
 use Belly\Flujos\Domain\CatalogoAsesores;
 use Belly\Flujos\Domain\CatalogoVivo;
 use Belly\Flujos\Domain\MotorFlujo;
+use Belly\Flujos\Domain\PlantillasFlujo;
 use Belly\Flujos\Domain\TiposNodo;
 use Belly\Flujos\Domain\ValidadorFlujo;
 use Belly\Flujos\Entities\FlujoEntity;
@@ -170,6 +171,51 @@ class FlujoUseCase
         $this->exigirGuardado($this->flujos->update($id, ['activo' => $activo ? 1 : 0]));
 
         return $this->obtener($id);
+    }
+
+    /** Librería de flujos listos para copiar. @return array{categorias: array<string, string>, plantillas: list<array<string, mixed>>} */
+    public function plantillas(): array
+    {
+        $lista = [];
+        foreach (PlantillasFlujo::todas() as $plantilla) {
+            $tipos = array_column($plantilla['definicion']['nodos'], 'tipo');
+            $lista[] = [
+                'clave' => $plantilla['clave'],
+                'nombre' => $plantilla['nombre'],
+                'descripcion' => $plantilla['descripcion'],
+                'categoria' => $plantilla['categoria'],
+                'pasos' => count($tipos),
+                'mensajes' => TiposNodo::cuentaMensajes($plantilla['definicion']),
+                'usa_ia' => in_array(TiposNodo::IA, $tipos, true),
+                'usa_turnos' => in_array(TiposNodo::HORARIO, $tipos, true),
+                'definicion' => $plantilla['definicion'],
+            ];
+        }
+
+        return ['categorias' => PlantillasFlujo::CATEGORIAS, 'plantillas' => $lista];
+    }
+
+    /** Copia una plantilla como flujo nuevo (apagado) para editar los textos antes de encenderlo. @return array<string, mixed> */
+    public function crearDesdePlantilla(string $clave, ?string $nombre = null): array
+    {
+        helper('vip2system');
+        $plantilla = PlantillasFlujo::buscar($clave);
+        if ($plantilla === null) {
+            throw new DomainException('Esa plantilla no existe.');
+        }
+        cupo()->exigirFlujos();
+
+        $nombre = trim((string) $nombre);
+        $id = $this->flujos->insert([
+            'id_empresa' => $this->idEmpresa(),
+            'nombre' => mb_substr($nombre !== '' ? $nombre : $plantilla['nombre'], 0, 120),
+            'descripcion' => $this->descripcion($plantilla['descripcion']),
+            'activo' => 0,
+            'definicion' => json_encode($this->limpiarDefinicion($plantilla['definicion']), JSON_UNESCAPED_UNICODE),
+        ]);
+        $this->exigirGuardado($id);
+
+        return $this->obtener((int) $id);
     }
 
     /** @return array<string, mixed> */
@@ -398,6 +444,14 @@ class FlujoUseCase
             }
             if ($tipo === TiposNodo::ASESOR) {
                 $datos = Asignacion::limpiarPaso($datos);
+            }
+            if ($tipo === TiposNodo::IA) {
+                $agente = (int) ($datos['id_agente'] ?? 0);
+                $datos = [
+                    'texto' => mb_substr((string) ($datos['texto'] ?? ''), 0, 4000),
+                    'id_agente' => $agente > 0 ? $agente : null,
+                    'pausa' => min(TiposNodo::MAX_PAUSA, max(0, (int) ($datos['pausa'] ?? 0))),
+                ];
             }
             $nodos[] = [
                 'id' => $n['id'] ?? null,

@@ -355,6 +355,10 @@ class FlujoBotUseCase
                 $this->archivarRegistro($idConversacion, $mensaje);
                 continue;
             }
+            if ($tipo === 'ia') {
+                $this->pasarALaIa($idConversacion, isset($mensaje['id_agente']) ? (int) $mensaje['id_agente'] : null);
+                break;
+            }
             if ($tipo === 'asignar' || $tipo === 'temperatura') {
                 $asesor = $this->ejecutarAccion($idConversacion, $mensaje) ?? $asesor;
                 continue;
@@ -396,6 +400,23 @@ class FlujoBotUseCase
         }
 
         return null;
+    }
+
+    /**
+     * El flujo terminó en «Pasar a la IA». Si no hay asistente que pueda atender, el chat se queda
+     * con la persona que ya lo tenía: el flujo ya cerró, así que nunca contestan los dos.
+     */
+    private function pasarALaIa(int $idConversacion, ?int $idAgente): void
+    {
+        $idEmpresa = (int) (id_empresa_sesion() ?? 0);
+        if ($idEmpresa <= 0) {
+            return;
+        }
+        try {
+            atencion_ia()->delegarDesdeFlujo($idEmpresa, $idConversacion, $idAgente);
+        } catch (\Throwable $e) {
+            log_message('warning', '[BOT] conv=' . $idConversacion . ' no pasó a la IA, sigue con su asesor: ' . $e->getMessage());
+        }
     }
 
     /** Copia inmutable de lo que respondió el cliente. Si falla, el bot sigue contestando. */

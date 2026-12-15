@@ -23,6 +23,9 @@ class AtencionIaUseCase
     /** Evita que dos asistentes se pasen el chat entre ellos sin fin. */
     private const MAX_CADENA = 3;
 
+    /** Pases flujo ↔ asistente dentro del mismo mensaje; corta un ciclo flujo → IA → flujo → IA. */
+    private static int $pasesFlujo = 0;
+
     private AgenteRepositorio $repositorio;
     private ModeloLenguaje $modelo;
 
@@ -200,14 +203,7 @@ class AtencionIaUseCase
         }
 
         bot_flujos()->pausarPorAsesor($idConversacion);
-
-        $idBot = $this->usuarioAsistente($idEmpresa);
-        if ((int) ($conversacion->id_usuario ?? 0) !== $idBot) {
-            conversaciones()->transferirConversacion($idConversacion, $idBot, $idUsuarioOrigen > 0 ? $idUsuarioOrigen : null);
-        }
-
-        $this->repositorio->terminarSesiones($idConversacion, 'terminada');
-        $this->repositorio->crearSesion($idEmpresa, $idConversacion, (int) $agente['id'], null);
+        $this->tomarChat($idEmpresa, $idConversacion, $agente);
 
         if ($this->ultimoMensajeEsDelCliente($idConversacion)) {
             $texto = $this->ultimoTextoCliente($idConversacion);
@@ -217,6 +213,54 @@ class AtencionIaUseCase
         }
 
         return $this->metaConversacion($idEmpresa, $idConversacion, 1);
+    }
+
+    /**
+     * Un flujo terminó en «Pasar a la IA». Si el asistente elegido está apagado, atiende el primero encendido.
+     * Contesta enseguida lo último que escribió el cliente; ve en el historial lo que preguntó el flujo.
+     */
+    public function delegarDesdeFlujo(int $idEmpresa, int $idConversacion, ?int $idAgente): void
+    {
+        if (! ModulosPlan::permite($idEmpresa, 'ia')) {
+            throw new DomainException('Tu plan no incluye el asistente IA.');
+        }
+        if (self::$pasesFlujo >= self::MAX_CADENA) {
+            throw new DomainException('El chat ya pasó varias veces entre el flujo y la IA en este mensaje.');
+        }
+
+        $agente = null;
+        if ($idAgente !== null && $idAgente > 0) {
+            $elegido = $this->repositorio->agente($idEmpresa, $idAgente);
+            $agente = $elegido !== null && $elegido['activo'] ? $elegido : null;
+        }
+        $agente ??= $this->resolverAgente($idEmpresa, null);
+        if ($this->repositorio->conexionDeAgente($idEmpresa, $agente) === null) {
+            throw new DomainException('El asistente no tiene conexión con OpenAI.');
+        }
+
+        self::$pasesFlujo++;
+        try {
+            $this->tomarChat($idEmpresa, $idConversacion, $agente);
+            $texto = $this->ultimoTextoCliente($idConversacion);
+            if ($texto !== '') {
+                $this->alRecibirMensaje($idEmpresa, $idConversacion, $texto);
+            }
+        } finally {
+            self::$pasesFlujo--;
+        }
+    }
+
+    /** El asistente queda como dueño del chat; id_asignado_por guarda a quién devolverlo. */
+    private function tomarChat(int $idEmpresa, int $idConversacion, array $agente): void
+    {
+        $conversacion = conversaciones()->getConversacionProvider()->find($idConversacion);
+        $idBot = $this->usuarioAsistente($idEmpresa);
+        if ($conversacion !== null && (int) ($conversacion->id_usuario ?? 0) !== $idBot) {
+            conversaciones()->transferirConversacion($idConversacion, $idBot, null);
+        }
+
+        $this->repositorio->terminarSesiones($idConversacion, 'terminada');
+        $this->repositorio->crearSesion($idEmpresa, $idConversacion, (int) $agente['id'], null);
     }
 
     /** La persona retoma el chat: la IA deja de contestar. @return array<string, mixed> */
@@ -304,13 +348,21 @@ class AtencionIaUseCase
             return;
         }
 
+        // Lo pasó una persona o un flujo (no el reparto): vuelve con quien lo tenía antes.
+        if ($sesion['nodo_reparto'] === null) {
+            $previo = (int) ($conversacion->id_asignado_por ?? 0);
+            $this->entregar($idConversacion, $this->personaActiva($idEmpresa, $previo) ? $previo : asignador_chats()->respaldo($idEmpresa));
+
+            return;
+        }
+
         $asesorPrevio = conversaciones()->obtenerUltimoAsesorHumanoCliente((int) $conversacion->id_cliente, (int) $conversacion->id_app, $idConversacion);
         $decision = asignador_chats()->decidir($idEmpresa, [
             'recurrente' => $asesorPrevio !== null,
             'asesor_previo' => $asesorPrevio,
             'anuncio' => ($conversacion->registro ?? null) === 'anuncio_meta',
             'texto' => $texto,
-        ], $sesion['nodo_reparto'] !== null ? (string) $sesion['nodo_reparto'] : null, 'humano');
+        ], (string) $sesion['nodo_reparto'], 'humano');
 
         if ($decision['tipo'] === 'agente' && $decision['id_agente'] !== (int) $sesion['id_agente'] && $cadena < self::MAX_CADENA) {
             $this->iniciar($idEmpresa, $idConversacion, (int) $decision['id_agente'], $decision['nodo'], $texto, $cadena + 1);
@@ -318,10 +370,42 @@ class AtencionIaUseCase
             return;
         }
 
-        $destino = $decision['tipo'] === 'asesor' ? $decision['id_usuario'] : asignador_chats()->respaldo($idEmpresa);
+        if ($decision['tipo'] === 'flujo' && self::$pasesFlujo < self::MAX_CADENA) {
+            $this->entregar($idConversacion, $decision['id_usuario'] ?? asignador_chats()->respaldo($idEmpresa));
+            self::$pasesFlujo++;
+            try {
+                bot_flujos()->alRecibirMensaje($idConversacion, $texto, '', false, true, $decision['id_flujo'] ?? null);
+            } finally {
+                self::$pasesFlujo--;
+            }
+
+            return;
+        }
+
+        $this->entregar($idConversacion, in_array($decision['tipo'], ['asesor', 'flujo'], true) ? $decision['id_usuario'] : asignador_chats()->respaldo($idEmpresa));
+    }
+
+    private function personaActiva(int $idEmpresa, int $idUsuario): bool
+    {
+        if ($idUsuario <= 0) {
+            return false;
+        }
+
+        return db_connect()->table('usuario')
+            ->where('id', $idUsuario)->where('id_empresa', $idEmpresa)
+            ->where('activo', 1)->where('es_bot', 0)->where('deleted_at', null)
+            ->countAllResults() > 0;
+    }
+
+    private function entregar(int $idConversacion, ?int $destino): void
+    {
         if ($destino === null) {
             log_message('warning', '[IA] conv=' . $idConversacion . ' sin persona disponible para recibir el chat; queda con el asistente.');
 
+            return;
+        }
+        $conversacion = conversaciones()->getConversacionProvider()->find($idConversacion);
+        if ($conversacion !== null && (int) ($conversacion->id_usuario ?? 0) === $destino) {
             return;
         }
 

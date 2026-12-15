@@ -19,6 +19,8 @@ final class TiposNodo
     public const HORARIO = 'horario';
     public const VARIABLE = 'variable';
     public const ASESOR = 'asesor';
+    /** El flujo termina y el chat lo sigue un asistente de IA (id_agente vacío = el primero encendido). */
+    public const IA = 'ia';
     public const FIN = 'fin';
     public const ESPERA = 'espera';
     /**
@@ -36,7 +38,7 @@ final class TiposNodo
 
     public const TODOS = [
         self::INICIO, self::MENSAJE, self::BOTONES, self::LISTA, self::PREGUNTA, self::FORMULARIO,
-        self::CONDICION, self::HORARIO, self::VARIABLE, self::ASESOR, self::FIN,
+        self::CONDICION, self::HORARIO, self::VARIABLE, self::ASESOR, self::IA, self::FIN,
         self::ESPERA, self::PROGRAMADO, self::UBICACION, self::TEMPERATURA, self::DIVIDIR, self::CATALOGO,
     ];
 
@@ -80,7 +82,7 @@ final class TiposNodo
     /** Pasos que mandan un mensaje de WhatsApp. */
     public const QUE_MANDAN = [
         self::MENSAJE, self::CATALOGO, self::BOTONES, self::LISTA, self::PREGUNTA,
-        self::FORMULARIO, self::UBICACION, self::ASESOR, self::FIN, self::PROGRAMADO,
+        self::FORMULARIO, self::UBICACION, self::ASESOR, self::IA, self::FIN, self::PROGRAMADO,
     ];
 
     /** En modo ahorro, más que esto pide confirmación para activar. */

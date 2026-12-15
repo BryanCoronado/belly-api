@@ -44,6 +44,16 @@ class FlujoControllerApi extends BaseController
         ));
     }
 
+    public function plantillas()
+    {
+        return $this->ejecutar(static fn () => flujos()->plantillas());
+    }
+
+    public function usarPlantilla(string $clave)
+    {
+        return $this->ejecutar(fn () => flujos()->crearDesdePlantilla($clave, $this->datos()['nombre'] ?? null), 201);
+    }
+
     public function duplicar(int $id)
     {
         return $this->ejecutar(static fn () => flujos()->duplicar($id), 201);

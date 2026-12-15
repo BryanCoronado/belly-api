@@ -295,6 +295,15 @@ final class ValidadorFlujo
                 }
                 break;
 
+            case TiposNodo::IA:
+                if (isset($d['id_agente']) && $d['id_agente'] !== null && $d['id_agente'] !== '' && (! is_numeric($d['id_agente']) || (int) $d['id_agente'] < 0)) {
+                    $this->error($id, 'Elige un asistente válido o deja «El primero encendido».');
+                }
+                if (mb_strlen($texto) > 4000) {
+                    $this->error($id, 'El mensaje es demasiado largo.');
+                }
+                break;
+
             case TiposNodo::FIN:
                 if (mb_strlen($texto) > 4000) {
                     $this->error($id, 'El mensaje es demasiado largo.');
@@ -392,7 +401,7 @@ final class ValidadorFlujo
         foreach ($porId as $nodo) {
             if (in_array($nodo['tipo'] ?? '', [
                 TiposNodo::MENSAJE, TiposNodo::CATALOGO, TiposNodo::BOTONES, TiposNodo::LISTA, TiposNodo::PREGUNTA,
-                TiposNodo::FORMULARIO, TiposNodo::UBICACION, TiposNodo::ASESOR, TiposNodo::FIN, TiposNodo::PROGRAMADO,
+                TiposNodo::FORMULARIO, TiposNodo::UBICACION, TiposNodo::ASESOR, TiposNodo::IA, TiposNodo::FIN, TiposNodo::PROGRAMADO,
             ], true)) {
                 $envian++;
             }

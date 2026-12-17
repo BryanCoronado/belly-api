@@ -21,7 +21,7 @@ final class MotorReparto
 
     /**
      * @param array{nodos?: list<array>, conexiones?: list<array>} $definicion
-     * @param array{ahora: DateTimeImmutable, recurrente: bool, asesor_previo: ?int, anuncio: bool, texto: string, azar?: int} $situacion
+     * @param array{ahora: DateTimeImmutable, recurrente: bool, asesor_previo: ?int, anuncio: bool, texto: string, azar?: int, id_app?: int} $situacion
      * @param string|null $desdeNodo seguir desde este nodo (por ejemplo, un agente que pasa a humano)
      * @return array{tipo: string, id_usuario: ?int, id_agente: ?int, nodo: ?string, motivo: string, ruta: list<string>, pasos: list<string>}
      */
@@ -113,6 +113,13 @@ final class MotorReparto
 
             case NodosReparto::ORIGEN:
                 return ['salida' => $situacion['anuncio'] ? 'anuncio' : 'directo'];
+
+            case NodosReparto::NUMERO:
+                $idApp = (int) ($situacion['id_app'] ?? 0);
+
+                return ['salida' => $idApp > 0 && in_array($idApp, NodosReparto::idsNumeros($datos['numeros'] ?? []), true)
+                    ? 'n_' . $idApp
+                    : NodosReparto::SALIDA_OTRO];
 
             case NodosReparto::PALABRAS:
                 $texto = mb_strtolower((string) $situacion['texto']);

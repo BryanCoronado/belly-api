@@ -66,11 +66,17 @@ class CitaUseCase
     }
 
     /** Plantillas Meta aprobadas (para avisos fuera de la ventana de 24 h). @return list<array<string, mixed>> */
-    public function plantillas(): array
+    public function plantillas(int $idApp = 0, int $idConversacion = 0): array
     {
         helper('vip2system');
+        if ($idApp === 0 && $idConversacion > 0) {
+            $fila = db_connect()->table('conversacion')->select('id_app')
+                ->where('id', $idConversacion)->where('id_empresa', (int) (id_empresa_sesion() ?? 0))
+                ->get()->getRowArray();
+            $idApp = (int) ($fila['id_app'] ?? 0);
+        }
 
-        return crm_envios()->plantillas();
+        return crm_envios()->plantillas($idApp);
     }
 
     /** @return array<string, mixed> */

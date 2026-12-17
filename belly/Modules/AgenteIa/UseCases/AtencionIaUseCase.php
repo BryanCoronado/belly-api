@@ -362,6 +362,7 @@ class AtencionIaUseCase
             'asesor_previo' => $asesorPrevio,
             'anuncio' => ($conversacion->registro ?? null) === 'anuncio_meta',
             'texto' => $texto,
+            'id_app' => (int) $conversacion->id_app,
         ], (string) $sesion['nodo_reparto'], 'humano');
 
         if ($decision['tipo'] === 'agente' && $decision['id_agente'] !== (int) $sesion['id_agente'] && $cadena < self::MAX_CADENA) {

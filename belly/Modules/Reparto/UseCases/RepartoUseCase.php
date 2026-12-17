@@ -39,6 +39,7 @@ class RepartoUseCase
             'personas' => $this->repositorio->personas($idEmpresa),
             'agentes' => agentes_ia()->resumenes($idEmpresa),
             'flujos' => $this->resumenFlujos($idEmpresa),
+            'numeros' => conexion_whatsapp()->numerosConectados(),
         ];
     }
 
@@ -113,6 +114,7 @@ class RepartoUseCase
             'asesor_previo' => $recurrente ? ($this->repositorio->candidatos($idEmpresa)[0]['id'] ?? null) : null,
             'anuncio' => ($datos['origen'] ?? 'directo') === 'anuncio',
             'texto' => mb_substr(is_scalar($datos['texto'] ?? null) ? (string) $datos['texto'] : '', 0, 1000),
+            'id_app' => (int) ($datos['id_app'] ?? 0),
             'ahora' => $ahora,
         ], null, null, isset($datos['definicion']) ? ValidadorReparto::normalizar($this->conTurnosEnGrupos($datos['definicion'], $idEmpresa)) : null);
 
@@ -189,6 +191,7 @@ class RepartoUseCase
             'grupos_turno' => $this->repositorio->gruposTurno($idEmpresa),
             'flujos' => $flujos,
             'flujos_activos' => $flujosActivos,
+            'numeros' => array_column(conexion_whatsapp()->numerosConectados(), 'nombre', 'id'),
         ];
     }
 

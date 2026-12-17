@@ -19,6 +19,8 @@ final class NodosReparto
     public const CLIENTE = 'cliente';
     /** Llegó desde un anuncio o escribió directo. */
     public const ORIGEN = 'origen';
+    /** Por cuál de los números de WhatsApp de la empresa escribió: una salida por número elegido y «otro». */
+    public const NUMERO = 'numero';
     /** Su primer mensaje menciona alguna palabra. */
     public const PALABRAS = 'palabras';
     /** Reparte al azar entre dos caminos (por porcentaje). */
@@ -35,7 +37,7 @@ final class NodosReparto
     public const FLUJO_BOT = 'flujo_bot';
 
     public const TODOS = [
-        self::INICIO, self::ASESOR_PREVIO, self::HORARIO, self::CLIENTE, self::ORIGEN,
+        self::INICIO, self::ASESOR_PREVIO, self::HORARIO, self::CLIENTE, self::ORIGEN, self::NUMERO,
         self::PALABRAS, self::DIVIDIR, self::TURNOS_GRUPOS, self::REPARTIR, self::PERSONA, self::AGENTE_IA, self::FLUJO_BOT,
     ];
 
@@ -44,8 +46,10 @@ final class NodosReparto
     public const SALIDA_FUERA = 'fuera';
     public const SALIDA_NADIE = 'nadie';
     public const SALIDA_HUMANO = 'humano';
+    public const SALIDA_OTRO = 'otro';
 
     public const MAX_NODOS = 80;
+    public const MAX_NUMEROS = 20;
     public const MAX_TRAMOS = 8;
     public const MAX_PALABRAS = 30;
 
@@ -61,6 +65,7 @@ final class NodosReparto
             self::TURNOS_GRUPOS => [...self::idsGruposTurno($datos['grupos_turno'] ?? []), self::SALIDA_FUERA],
             self::CLIENTE => ['nuevo', 'recurrente'],
             self::ORIGEN => ['anuncio', 'directo'],
+            self::NUMERO => [...array_map(static fn (int $id): string => 'n_' . $id, self::idsNumeros($datos['numeros'] ?? [])), self::SALIDA_OTRO],
             self::PALABRAS => ['si', 'no'],
             self::DIVIDIR => ['a', 'b'],
             self::REPARTIR, self::PERSONA, self::FLUJO_BOT => [self::SALIDA_NADIE],
@@ -85,7 +90,20 @@ final class NodosReparto
         ];
     }
 
-    /** @return list<string> */
+    /** @return list<int> ids de app, sin repetir y en el orden elegido */
+    public static function idsNumeros(mixed $numeros): array
+    {
+        $ids = [];
+        foreach (is_array($numeros) ? $numeros : [] as $n) {
+            $id = (int) (is_array($n) ? ($n['id'] ?? 0) : $n);
+            if ($id > 0 && ! in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_slice($ids, 0, self::MAX_NUMEROS);
+    }
+
     /** @return list<string> salidas g_{id} */
     private static function idsGruposTurno(mixed $grupos): array
     {

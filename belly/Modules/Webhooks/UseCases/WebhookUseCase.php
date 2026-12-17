@@ -370,6 +370,7 @@ class WebhookUseCase
             'asesor_previo' => $asesorPrevio,
             'anuncio' => $this->referralDelMensaje($message)['source_id'] !== null,
             'texto' => $this->textoDelMensaje($message),
+            'id_app' => $idApp,
         ]);
     }
 

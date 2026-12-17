@@ -25,13 +25,20 @@ class RecordatorioControllerApi extends BaseController
                 $modo = null;
             }
 
-            return recordatorios()->audiencia((array) ($datos['filtros'] ?? []), $modo);
+            $filtros = (array) ($datos['filtros'] ?? []);
+            if (! empty($datos['id_app'])) {
+                $filtros['id_app'] = (int) $datos['id_app'];
+            }
+
+            return recordatorios()->audiencia($filtros, $modo);
         });
     }
 
     public function plantillas()
     {
-        return $this->ejecutar(static fn () => recordatorios()->plantillas());
+        $idApp = (int) ($this->request->getGet('id_app') ?? 0);
+
+        return $this->ejecutar(static fn () => recordatorios()->plantillas($idApp));
     }
 
     public function crear()

@@ -24,7 +24,7 @@ class AsignadorChatUseCase
     }
 
     /**
-     * @param array{recurrente?: bool, asesor_previo?: ?int, anuncio?: bool, texto?: string, ahora?: DateTimeImmutable, azar?: int} $contexto
+     * @param array{recurrente?: bool, asesor_previo?: ?int, anuncio?: bool, texto?: string, ahora?: DateTimeImmutable, azar?: int, id_app?: int} $contexto
      * @param string|null $desdeNodo seguir el lienzo desde este paso (un agente de IA que pasa el chat a una persona)
      * @param array<string, mixed>|null $definicion lienzo a usar en lugar del guardado (pruebas desde el editor)
      * @return array{tipo: string, id_usuario: ?int, id_agente: ?int, nodo: ?string, motivo: string, ruta: list<string>, pasos: list<string>}
@@ -37,6 +37,7 @@ class AsignadorChatUseCase
             'asesor_previo' => isset($contexto['asesor_previo']) ? (int) $contexto['asesor_previo'] : null,
             'anuncio' => (bool) ($contexto['anuncio'] ?? false),
             'texto' => (string) ($contexto['texto'] ?? ''),
+            'id_app' => (int) ($contexto['id_app'] ?? 0),
         ];
         if (isset($contexto['azar'])) {
             $situacion['azar'] = (int) $contexto['azar'];

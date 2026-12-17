@@ -52,9 +52,9 @@ class RecordatorioUseCase
     }
 
     /** @return list<array<string, mixed>> */
-    public function plantillas(): array
+    public function plantillas(int $idApp = 0): array
     {
-        return $this->envios->plantillas();
+        return $this->envios->plantillas($idApp);
     }
 
     /** @return list<array<string, mixed>> */
@@ -116,6 +116,17 @@ class RecordatorioUseCase
 
         $filtros = ConsultaClientes::filtrosDe((array) ($datos['filtros'] ?? []));
         $idCita = (int) ($datos['id_cita'] ?? 0) ?: null;
+        $idApp = (int) ($datos['id_app'] ?? $filtros['id_app'] ?? 0);
+        $idAppCita = $idApp === 0 ? $this->appDeCita($idCita) : 0;
+        try {
+            $app = $this->appDeEmpresa($idApp ?: $idAppCita);
+        } catch (DomainException $e) {
+            if ($idAppCita === 0) {
+                throw $e;
+            }
+            $app = $this->appDeEmpresa();
+        }
+        $filtros['id_app'] = (int) $app['id'];
         $inmediato = ! empty($datos['inmediato']) || $idCita !== null;
         $cuando = $this->parsearCuando((string) ($datos['programado_at'] ?? ''), $inmediato);
         $contexto = $this->contextoDe($datos['contexto'] ?? null, $idCita);
@@ -140,7 +151,6 @@ class RecordatorioUseCase
             $recurrencia = 'una_vez';
         }
 
-        $app = $this->appDeEmpresa();
         $id = (int) (new RecordatorioModel())->insert([
             'id_empresa' => $this->consulta->idEmpresa(),
             'id_app' => (int) $app['id'],
@@ -284,6 +294,7 @@ class RecordatorioUseCase
                 'mensaje' => $mensaje !== '' ? $mensaje : $fila['mensaje'],
                 'plantilla' => is_array($plantilla) ? $plantilla : null,
                 'filtros' => is_array($filtros) ? $filtros : [],
+                'id_app' => (int) ($fila['id_app'] ?? 0),
             ], (int) $fila['id_usuario']);
 
             $idEnvio = (int) ($envio['id'] ?? 0) ?: null;
@@ -475,9 +486,24 @@ class RecordatorioUseCase
     }
 
     /** @return array{id:int} */
-    private function appDeEmpresa(): array
+    private function appDeEmpresa(int $idApp = 0): array
     {
-        return $this->consulta->appWhatsapp('Conecta tu número de WhatsApp antes de programar recordatorios.');
+        return $this->consulta->appWhatsapp('Conecta tu número de WhatsApp antes de programar recordatorios.', $idApp);
+    }
+
+    /** El aviso de una cita sale por el número del chat donde se agendó. */
+    private function appDeCita(?int $idCita): int
+    {
+        if ($idCita === null || ! db_connect()->tableExists('cita')) {
+            return 0;
+        }
+        $fila = db_connect()->table('cita')
+            ->select('conversacion.id_app')
+            ->join('conversacion', 'conversacion.id = cita.id_conversacion', 'left')
+            ->where('cita.id', $idCita)
+            ->get()->getRowArray();
+
+        return (int) ($fila['id_app'] ?? 0);
     }
 
     /** @param array<string, mixed> $fila @return array<string, mixed> */

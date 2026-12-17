@@ -13,7 +13,10 @@ class IntegracionWhatsappControllerApi extends BaseController
 
     public function conectado()
     {
-        return $this->ejecutar(static fn () => ['conectado' => conexion_whatsapp()->estaConectada()]);
+        return $this->ejecutar(static fn () => [
+            'conectado' => conexion_whatsapp()->estaConectada(),
+            'numeros' => conexion_whatsapp()->numerosConectados(),
+        ]);
     }
 
     public function costos()

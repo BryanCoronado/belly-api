@@ -12,7 +12,8 @@ use DomainException;
  * Arma la consulta de clientes de la empresa con los filtros del CRM.
  * Quien no es administrador solo ve a los clientes que atiende o atendió.
  *
- * Filtros: q, id_cliente, id_etapa, id_tipo (0 = sin tipo), id_etiqueta, ventana ('abierta' | 'cerrada'), id_asesor.
+ * Filtros: q, id_cliente, id_etapa, id_tipo (0 = sin tipo), id_etiqueta, ventana ('abierta' | 'cerrada'), id_asesor,
+ * id_app (número de WhatsApp: la ventana se mide solo en ese número).
  */
 final class ConsultaClientes
 {
@@ -55,9 +56,15 @@ final class ConsultaClientes
     }
 
     /** El número de WhatsApp conectado de la empresa. @return array<string, mixed> */
-    public function appWhatsapp(string $siFalta = 'Conecta tu número de WhatsApp primero.'): array
+    /** Con $idApp usa ese número; sin él, el primero conectado. */
+    public function appWhatsapp(string $siFalta = 'Conecta tu número de WhatsApp primero.', int $idApp = 0): array
     {
-        $app = $this->db->table('app')
+        $consulta = $this->db->table('app');
+        if ($idApp > 0) {
+            $consulta->where('id', $idApp);
+            $siFalta = 'Ese número de WhatsApp ya no está conectado. Elige otro.';
+        }
+        $app = $consulta
             ->where('id_empresa', $this->idEmpresa())
             ->where('estado', 1)
             ->where('verificado_at IS NOT NULL', null, false)
@@ -101,10 +108,13 @@ final class ConsultaClientes
         return date('Y-m-d H:i:s', time() - self::SEGUNDOS_VENTANA);
     }
 
-    public function sqlUltimoMensajeCliente(string $alias = 'c'): string
+    /** La ventana de 24 horas es por número: con $idApp solo cuentan los mensajes que entraron por ese número. */
+    public function sqlUltimoMensajeCliente(string $alias = 'c', int $idApp = 0): string
     {
+        $porNumero = $idApp > 0 ? " AND cv.id_app = {$idApp}" : '';
+
         return "(SELECT MAX(m.created_at) FROM mensaje m
-                   JOIN conversacion cv ON cv.id = m.id_conversacion AND cv.deleted_at IS NULL
+                   JOIN conversacion cv ON cv.id = m.id_conversacion AND cv.deleted_at IS NULL{$porNumero}
                   WHERE cv.id_cliente = {$alias}.id AND m.contesta = 'cliente' AND m.deleted_at IS NULL)";
     }
 
@@ -168,7 +178,7 @@ final class ConsultaClientes
         $ventana = (string) ($filtros['ventana'] ?? '');
         if ($ventana === 'abierta' || $ventana === 'cerrada') {
             $inicio = $this->db->escape($this->inicioVentana());
-            $ultimo = $this->sqlUltimoMensajeCliente();
+            $ultimo = $this->sqlUltimoMensajeCliente('c', (int) ($filtros['id_app'] ?? 0));
             $builder->where(
                 $ventana === 'abierta' ? "{$ultimo} >= {$inicio}" : "({$ultimo} IS NULL OR {$ultimo} < {$inicio})",
                 null,
@@ -208,6 +218,7 @@ final class ConsultaClientes
             'id_etiqueta' => $entrada['id_etiqueta'] ?? null,
             'ventana' => $entrada['ventana'] ?? null,
             'id_asesor' => $entrada['id_asesor'] ?? null,
+            'id_app' => isset($entrada['id_app']) && (int) $entrada['id_app'] > 0 ? (int) $entrada['id_app'] : null,
         ];
     }
 }

@@ -85,16 +85,29 @@ class AltaClientesUseCase
      *
      * @return array{id_conversacion: int, nueva: bool}
      */
-    public function iniciarChat(int $idCliente): array
+    public function iniciarChat(int $idCliente, int $idApp = 0): array
     {
         $this->cartera->ficha($idCliente);
-        $app = $this->consulta->appWhatsapp('Conecta tu número de WhatsApp para poder escribirle.');
         $usuario = Autorizacion::usuario();
         if ($usuario === null) {
             throw new DomainException('Tu sesión terminó. Vuelve a entrar.');
         }
         $idEmpresa = $this->consulta->idEmpresa();
 
+        // Sin número elegido se sigue el chat abierto que ya tenga, sea del número que sea.
+        $abierta = $this->db->table('conversacion')
+            ->select('id')
+            ->where('id_cliente', $idCliente)->where('id_empresa', $idEmpresa)
+            ->whereIn('id_estado', [1, 3])->where('deleted_at', null);
+        if ($idApp > 0) {
+            $abierta->where('id_app', $idApp);
+        }
+        $abierta = $abierta->orderBy('id', 'DESC')->get(1)->getRowArray();
+        if ($abierta !== null) {
+            return ['id_conversacion' => (int) $abierta['id'], 'nueva' => false];
+        }
+
+        $app = $this->consulta->appWhatsapp('Conecta tu número de WhatsApp para poder escribirle.', $idApp);
         $abierta = $this->db->table('conversacion')
             ->select('id')
             ->where('id_cliente', $idCliente)->where('id_empresa', $idEmpresa)->where('id_app', (int) $app['id'])

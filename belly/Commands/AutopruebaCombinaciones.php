@@ -11,6 +11,7 @@ use Belly\Reparto\Domain\DirectorioReparto;
 use Belly\Reparto\Domain\Estrategia;
 use Belly\Reparto\Domain\MotorReparto;
 use Belly\Reparto\Domain\NodosReparto;
+use Belly\Reparto\Domain\ValidadorReparto;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use DateTimeImmutable;
@@ -28,7 +29,7 @@ class AutopruebaCombinaciones extends BaseCommand
     protected $options = ['--n' => 'Cuántos lienzos y flujos generar de cada tipo.', '--semilla' => 'Repite la misma tanda.'];
 
     private const TIPOS_REPARTO = [
-        NodosReparto::ASESOR_PREVIO, NodosReparto::HORARIO, NodosReparto::CLIENTE, NodosReparto::ORIGEN,
+        NodosReparto::ASESOR_PREVIO, NodosReparto::HORARIO, NodosReparto::CLIENTE, NodosReparto::ORIGEN, NodosReparto::NUMERO,
         NodosReparto::PALABRAS, NodosReparto::DIVIDIR, NodosReparto::TURNOS_GRUPOS, NodosReparto::REPARTIR,
         NodosReparto::PERSONA, NodosReparto::AGENTE_IA, NodosReparto::FLUJO_BOT,
     ];
@@ -50,6 +51,7 @@ class AutopruebaCombinaciones extends BaseCommand
         mt_srand((int) (CLI::getOption('semilla') ?? random_int(1, PHP_INT_MAX)));
 
         $this->escenarioHorarioDosAgentes();
+        $this->escenarioPorNumero();
         for ($i = 0; $i < $n; $i++) {
             $this->repartoAlAzar($i);
         }
@@ -122,6 +124,40 @@ class AutopruebaCombinaciones extends BaseCommand
         $this->revisar($deTarde['tipo'] === 'asesor' && $deTarde['id_usuario'] === 2, 'El asistente de la tarde no devolvió el chat a Ana', 'reparto: IA pasa a persona');
     }
 
+    /** El número 10 lo atiende el asistente 1, el 11 un flujo y cualquier otro número va a Ana. */
+    private function escenarioPorNumero(): void
+    {
+        $lienzo = [
+            'nodos' => [
+                ['id' => 'inicio', 'tipo' => NodosReparto::INICIO, 'datos' => ['id_usuario_respaldo' => 1]],
+                ['id' => 'num', 'tipo' => NodosReparto::NUMERO, 'datos' => ['numeros' => [10, 11]]],
+                ['id' => 'ia1', 'tipo' => NodosReparto::AGENTE_IA, 'datos' => ['id_agente' => 1]],
+                ['id' => 'bot', 'tipo' => NodosReparto::FLUJO_BOT, 'datos' => ['id_usuario' => 3, 'id_flujo' => 7]],
+                ['id' => 'ana', 'tipo' => NodosReparto::PERSONA, 'datos' => ['id_usuario' => 2]],
+            ],
+            'conexiones' => [
+                ['desde' => 'inicio', 'salida' => 'siguiente', 'hacia' => 'num'],
+                ['desde' => 'num', 'salida' => 'n_10', 'hacia' => 'ia1'],
+                ['desde' => 'num', 'salida' => 'n_11', 'hacia' => 'bot'],
+                ['desde' => 'num', 'salida' => 'otro', 'hacia' => 'ana'],
+                ['desde' => 'ia1', 'salida' => 'humano', 'hacia' => 'ana'],
+            ],
+        ];
+        $directorio = $this->directorio([1 => true]);
+        foreach ([10 => 'agente:1', 11 => 'flujo:7', 12 => 'asesor:2', 0 => 'asesor:2'] as $idApp => $esperado) {
+            $situacion = $this->situacion(new DateTimeImmutable('2026-12-14 10:00')) + ['id_app' => $idApp];
+            $r = MotorReparto::decidir($lienzo, $situacion, $directorio);
+            $obtenido = match ($r['tipo']) {
+                'agente' => 'agente:' . $r['id_agente'],
+                'flujo' => 'flujo:' . ($r['id_flujo'] ?? ''),
+                default => $r['tipo'] . ':' . ($r['id_usuario'] ?? ''),
+            };
+            $this->revisar($obtenido === $esperado, "Número {$idApp} esperaba {$esperado} y salió {$obtenido}", 'reparto: un camino por número');
+        }
+        $limpio = ValidadorReparto::normalizar($lienzo);
+        $this->revisar(count($limpio['conexiones']) === 5, 'El validador quitó flechas válidas del paso por número', 'reparto: validador por número');
+    }
+
     private function repartoAlAzar(int $i): void
     {
         $lienzo = $this->lienzoAlAzar();
@@ -140,6 +176,7 @@ class AutopruebaCombinaciones extends BaseCommand
             $situacion['asesor_previo'] = mt_rand(0, 1) ? mt_rand(1, 6) : null;
             $situacion['anuncio'] = (bool) mt_rand(0, 1);
             $situacion['texto'] = self::ENTRADAS[array_rand(self::ENTRADAS)];
+            $situacion['id_app'] = mt_rand(10, 13);
 
             $desde = null;
             if ($variante === 2) {
@@ -223,6 +260,7 @@ class AutopruebaCombinaciones extends BaseCommand
                 'hasta' => sprintf('%02d:00', mt_rand(0, 23)),
             ], range(1, mt_rand(1, 3)))],
             NodosReparto::PALABRAS => ['palabras' => ['precio', 'envío', 'asesor']],
+            NodosReparto::NUMERO => ['numeros' => array_values(array_filter([10, 11, 12], static fn (): bool => (bool) mt_rand(0, 1)))],
             NodosReparto::DIVIDIR => ['porcentaje_a' => mt_rand(1, 99)],
             NodosReparto::REPARTIR => ['id_grupo' => mt_rand(0, 1) ? mt_rand(1, 2) : null, 'estrategia' => Estrategia::EQUITATIVO, 'limite_chats' => mt_rand(0, 1) ? mt_rand(1, 5) : null],
             NodosReparto::PERSONA => ['id_usuario' => mt_rand(1, 6)],

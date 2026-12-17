@@ -47,7 +47,9 @@ class CrmControllerApi extends BaseController
 
     public function iniciarChat(int $id)
     {
-        return $this->ejecutar(static fn () => crm_alta()->iniciarChat($id));
+        $idApp = (int) ($this->datos()['id_app'] ?? 0);
+
+        return $this->ejecutar(static fn () => crm_alta()->iniciarChat($id, $idApp));
     }
 
     public function importarClientes()
@@ -157,13 +159,20 @@ class CrmControllerApi extends BaseController
                 $modo = null;
             }
 
-            return crm_envios()->audiencia((array) ($datos['filtros'] ?? []), $modo);
+            $filtros = (array) ($datos['filtros'] ?? []);
+            if (! empty($datos['id_app'])) {
+                $filtros['id_app'] = (int) $datos['id_app'];
+            }
+
+            return crm_envios()->audiencia($filtros, $modo);
         });
     }
 
     public function plantillas()
     {
-        return $this->ejecutar(static fn () => crm_envios()->plantillas());
+        $idApp = (int) ($this->request->getGet('id_app') ?? 0);
+
+        return $this->ejecutar(static fn () => crm_envios()->plantillas($idApp));
     }
 
     public function listarEnvios()

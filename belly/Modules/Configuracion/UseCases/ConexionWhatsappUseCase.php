@@ -15,7 +15,8 @@ use Belly\Services\MetaGraph;
  * Conexión de una empresa con WhatsApp Cloud API, paso a paso:
  *  1. App de Meta (App ID + App Secret con el que Meta firma los eventos).
  *  2. Webhook propio de la empresa (URL con clave única + token de verificación generado).
- *  3. Número (phone_number_id + WABA + token), validado contra Meta antes de guardarse. Una empresa = un número.
+ *  3. Números (phone_number_id + WABA + token), validados contra Meta antes de guardarse. Cada número es una app;
+ *     los pasos 1 y 2 sirven para todos y el tope lo pone el plan (max_numeros + adicionales).
  */
 class ConexionWhatsappUseCase
 {
@@ -107,7 +108,6 @@ class ConexionWhatsappUseCase
     {
         $this->exigirAdministrador();
         helper('vip2system');
-        cupo()->exigirNumero();
         $idEmpresa = $this->idEmpresa();
 
         $phoneNumberId = preg_replace('/\D+/', '', (string) ($datos['phone_number_id'] ?? '')) ?? '';
@@ -130,9 +130,9 @@ class ConexionWhatsappUseCase
             throw new \DomainException('Este número ya está conectado en otra empresa.');
         }
 
-        $yaConectado = $this->numeroVerificadoDeEmpresa();
-        if ($yaConectado !== null && ($existente === null || (int) $existente->id !== (int) $yaConectado->id)) {
-            throw new \DomainException('Ya tienes un número conectado. Desconéctalo si quieres usar otro.');
+        $reconecta = $existente !== null && (int) $existente->id_empresa === $idEmpresa && $existente->deleted_at === null;
+        if (! $reconecta) {
+            cupo()->exigirNumero();
         }
 
         $numero = $this->meta->obtenerNumero($phoneNumberId, $token);
@@ -233,6 +233,26 @@ class ConexionWhatsappUseCase
     public function appVerificada(): ?AppEntity
     {
         return $this->numeroVerificadoDeEmpresa();
+    }
+
+    /**
+     * Números listos para enviar, para elegir desde cuál sale un envío o recordatorio.
+     *
+     * @return list<array{id:int,nombre:string,telefono:string}>
+     */
+    public function numerosConectados(): array
+    {
+        if ($this->idEmpresaOpcional() === null) {
+            return [];
+        }
+        $lista = [];
+        foreach ($this->numerosDeEmpresa() as $app) {
+            if ((int) $app->estado === 1 && $app->verificado_at !== null && $app->tieneToken() && ! empty($app->phone_number_id)) {
+                $lista[] = ['id' => (int) $app->id, 'nombre' => (string) $app->nombre, 'telefono' => (string) ($app->telefono ?? '')];
+            }
+        }
+
+        return $lista;
     }
 
     /** Hay al menos un número verificado con Meta y activo. */

@@ -86,6 +86,7 @@ class ConversacionUseCase {
             . ' cliente_perfil.apellido as apellido_cliente,'
             . ' cliente_perfil.nombre_completo as nombre_completo_cliente,'
             . ' app.nombre as nombre_app,'
+            . ' app.telefono as telefono_app,'
             . ' etiqueta.nombre as etiqueta_nombre,'
             . ' etiqueta.color as etiqueta_color,'
             . ' etiqueta.descripcion as etiqueta_descripcion,'

@@ -30,7 +30,10 @@ class CitaControllerApi extends BaseController
 
     public function plantillas()
     {
-        return $this->ejecutar(static fn () => citas()->plantillas());
+        $idApp = (int) ($this->request->getGet('id_app') ?? 0);
+        $idConversacion = (int) ($this->request->getGet('id_conversacion') ?? 0);
+
+        return $this->ejecutar(static fn () => citas()->plantillas($idApp, $idConversacion));
     }
 
     public function crear()

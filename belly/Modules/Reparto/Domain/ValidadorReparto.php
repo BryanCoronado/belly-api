@@ -12,7 +12,7 @@ final class ValidadorReparto
     private const PATRON_ID = '/^[A-Za-z0-9_\-]{1,40}$/';
 
     /** Pasos que solo eligen camino: cada salida sin flecha es un cliente que termina en el respaldo. */
-    private const PASOS_DE_DECISION = [NodosReparto::HORARIO, NodosReparto::TURNOS_GRUPOS, NodosReparto::CLIENTE, NodosReparto::ORIGEN, NodosReparto::PALABRAS, NodosReparto::DIVIDIR];
+    private const PASOS_DE_DECISION = [NodosReparto::HORARIO, NodosReparto::TURNOS_GRUPOS, NodosReparto::CLIENTE, NodosReparto::ORIGEN, NodosReparto::NUMERO, NodosReparto::PALABRAS, NodosReparto::DIVIDIR];
 
     private const NOMBRES_SALIDA = [
         'fuera' => 'Fuera de horario',
@@ -24,6 +24,7 @@ final class ValidadorReparto
         'no' => 'No menciona ninguna',
         'a' => 'Camino A',
         'b' => 'Camino B',
+        'otro' => 'Otro número',
     ];
 
     /**
@@ -161,6 +162,18 @@ final class ValidadorReparto
                         $ojo('Los horarios «' . $a . '» y «' . $b . '» se cruzan: en esas horas gana «' . $a . '», el que está primero.');
                     }
                     break;
+                case NodosReparto::NUMERO:
+                    if ($d['numeros'] === []) {
+                        $mal('Elige al menos un número de WhatsApp.');
+                    } elseif (isset($catalogo['numeros'])) {
+                        foreach ($d['numeros'] as $idApp) {
+                            if (! isset($catalogo['numeros'][$idApp])) {
+                                $ojo('Uno de los números elegidos ya no está conectado: sus chats nunca saldrán por esa flecha. Quítalo o vuelve a conectarlo.');
+                                break;
+                            }
+                        }
+                    }
+                    break;
                 case NodosReparto::PALABRAS:
                     if ($d['palabras'] === []) {
                         $mal('Escribe al menos una palabra clave.');
@@ -223,7 +236,7 @@ final class ValidadorReparto
                         continue;
                     }
                     if (! isset($conectadas[$id . ':' . $salida])) {
-                        $ojo('La salida «' . self::nombreSalida($nodo, $salida) . '» no va a ningún paso: esos chats le llegarán a la persona de respaldo.');
+                        $ojo('La salida «' . self::nombreSalida($nodo, $salida, $catalogo['numeros'] ?? []) . '» no va a ningún paso: esos chats le llegarán a la persona de respaldo.');
                     }
                 }
             }
@@ -322,12 +335,16 @@ final class ValidadorReparto
         }
     }
 
-    private static function nombreSalida(array $nodo, string $salida): string
+    /** @param array<int, string> $numeros id de app => nombre */
+    private static function nombreSalida(array $nodo, string $salida, array $numeros = []): string
     {
         foreach ($nodo['datos']['tramos'] ?? [] as $tramo) {
             if ($tramo['id'] === $salida) {
                 return $tramo['nombre'] ?: 'sin nombre';
             }
+        }
+        if (str_starts_with($salida, 'n_')) {
+            return $numeros[(int) substr($salida, 2)] ?? 'Número';
         }
 
         return self::NOMBRES_SALIDA[$salida] ?? $salida;
@@ -431,6 +448,7 @@ final class ValidadorReparto
         return match ($tipo) {
             NodosReparto::INICIO => ['id_usuario_respaldo' => $entero($d['id_usuario_respaldo'] ?? null)],
             NodosReparto::HORARIO => ['tramos' => self::tramos($d['tramos'] ?? [])],
+            NodosReparto::NUMERO => ['numeros' => NodosReparto::idsNumeros($d['numeros'] ?? [])],
             NodosReparto::PALABRAS => ['palabras' => self::palabras($d['palabras'] ?? [])],
             NodosReparto::DIVIDIR => ['porcentaje_a' => max(1, min(99, (int) ($d['porcentaje_a'] ?? 50)))],
             NodosReparto::TURNOS_GRUPOS => [

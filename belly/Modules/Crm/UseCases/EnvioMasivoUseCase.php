@@ -80,10 +80,10 @@ class EnvioMasivoUseCase
     }
 
     /** @return list<array<string, mixed>> */
-    public function plantillas(): array
+    public function plantillas(int $idApp = 0): array
     {
         try {
-            $app = $this->appDeEmpresa();
+            $app = $this->appDeEmpresa($idApp);
             $resultado = plantilla()->obtenerPlantillasTodas(['id_app' => (int) $app['id'], 'per_page' => 100]);
 
             // Sin marca interna cuenta como activa: basta con que Meta la haya aprobado.
@@ -187,8 +187,9 @@ class EnvioMasivoUseCase
             $plantilla = $this->plantillaValida($datos['plantilla'] ?? null);
         }
 
-        $app = $this->appDeEmpresa();
         $filtros = ConsultaClientes::filtrosDe((array) ($datos['filtros'] ?? []));
+        $app = $this->appDeEmpresa((int) ($datos['id_app'] ?? $filtros['id_app'] ?? 0));
+        $filtros['id_app'] = (int) $app['id'];
         $filtrosAudiencia = $modo === 'texto' ? ['ventana' => 'abierta'] + $filtros : $filtros;
 
         $ids = array_map('intval', array_column(
@@ -433,7 +434,7 @@ class EnvioMasivoUseCase
 
         if ($envio['modo'] === 'texto') {
             $ultimo = $this->db->query(
-                'SELECT ' . $this->consulta->sqlUltimoMensajeCliente('c') . ' AS ultimo FROM cliente c WHERE c.id = ?',
+                'SELECT ' . $this->consulta->sqlUltimoMensajeCliente('c', (int) $envio['id_app']) . ' AS ultimo FROM cliente c WHERE c.id = ?',
                 [$idCliente]
             )->getRowArray()['ultimo'] ?? null;
             if ($ultimo === null || $ultimo < $this->consulta->inicioVentana()) {
@@ -485,16 +486,22 @@ class EnvioMasivoUseCase
      */
     private function conversacionPara(array $envio, int $idCliente): array
     {
+        $abierta = $this->db->table('conversacion cv')
+            ->select('cv.id')
+            ->where('cv.id_cliente', $idCliente)->where('cv.id_empresa', $envio['id_empresa'])
+            ->where('cv.id_app', (int) $envio['id_app'])->whereIn('cv.id_estado', [1, 3])->where('cv.deleted_at', null)
+            ->orderBy('cv.id', 'DESC')->limit(1)
+            ->get()->getRowArray();
+        if ($abierta !== null) {
+            return [(int) $abierta['id'], false];
+        }
+
         $ultima = $this->db->table('conversacion cv')
-            ->select('cv.id, cv.id_estado, cv.id_usuario, cv.id_app, u.es_bot, u.activo')
+            ->select('cv.id_usuario, u.es_bot, u.activo')
             ->join('usuario u', 'u.id = cv.id_usuario', 'left')
             ->where('cv.id_cliente', $idCliente)->where('cv.id_empresa', $envio['id_empresa'])->where('cv.deleted_at', null)
             ->orderBy('cv.id', 'DESC')->limit(1)
             ->get()->getRowArray();
-
-        if ($ultima !== null && in_array((int) $ultima['id_estado'], [1, 3], true) && (int) $ultima['id_app'] === (int) $envio['id_app']) {
-            return [(int) $ultima['id'], false];
-        }
 
         $idUsuario = $ultima !== null && (int) ($ultima['es_bot'] ?? 0) === 0 && (int) ($ultima['activo'] ?? 0) === 1
             ? (int) $ultima['id_usuario']
@@ -547,9 +554,9 @@ class EnvioMasivoUseCase
     }
 
     /** @return array<string, mixed> */
-    private function appDeEmpresa(): array
+    private function appDeEmpresa(int $idApp = 0): array
     {
-        return $this->consulta->appWhatsapp('Conecta tu número de WhatsApp antes de hacer envíos.');
+        return $this->consulta->appWhatsapp('Conecta tu número de WhatsApp antes de hacer envíos.', $idApp);
     }
 
     /** @return array<string, mixed> */

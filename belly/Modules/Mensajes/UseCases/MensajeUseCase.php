@@ -1353,7 +1353,8 @@ class MensajeUseCase {
     }
 
     /**
-     * WhatsApp Cloud acepta AAC, MP3, MP4, AMR u OGG/Opus. Chrome manda WebM.
+     * Una nota de voz (voice=true) solo se reproduce si es OGG con Opus.
+     * MP3, M4A o WebM con esa marca llegan, pero el celular dice que el archivo falló.
      *
      * @param array<string, mixed> $datos
      */
@@ -1371,21 +1372,38 @@ class MensajeUseCase {
         }
 
         $mime = $this->mimeArchivoLocal($disco);
-        if ($this->mimeAudioListoParaWhatsapp($mime)) {
+        $notaVoz = ! empty($datos['audio_voice']);
+        if ($notaVoz) {
+            $ogg = $this->convertirAudioOpusWhatsapp($disco);
+            if ($ogg !== null) {
+                $this->actualizarRutaMediaLocal($datos, $ogg);
+                $datos['media_type'] = 'audio';
+                $datos['audio_voice'] = true;
+                unset($datos['whatsapp_media_id']);
+
+                return;
+            }
+            // Sin Opus no puede ir como nota de voz: se manda como audio normal para que sí se reproduzca.
+            $datos['audio_voice'] = false;
+            log_message('error', '[WhatsApp] No se pudo convertir la nota a OGG/Opus: ' . $disco . ' mime=' . $mime);
+        }
+
+        if ($this->mimeAudioListoParaWhatsapp($mime) && ! $this->esWebm($disco, $mime)) {
             return;
         }
 
-        $ogg = $this->convertirAudioOggWhatsapp($disco);
-        if ($ogg === null) {
-            log_message('error', '[WhatsApp] No se pudo convertir audio a OGG: ' . $disco . ' mime=' . $mime);
+        $archivo = $this->convertirAudioArchivoWhatsapp($disco);
+        if ($archivo === null) {
+            log_message('error', '[WhatsApp] No se pudo convertir audio: ' . $disco . ' mime=' . $mime);
             throw new \Exception(
                 'El navegador envía notas de voz en WebM; el servidor debe convertirlas con ffmpeg. '
                 . 'En el VPS ejecuta: apt install -y ffmpeg. Formato detectado: ' . $mime
             );
         }
 
-        $this->actualizarRutaMediaLocal($datos, $ogg);
+        $this->actualizarRutaMediaLocal($datos, $archivo);
         $datos['media_type'] = 'audio';
+        $datos['audio_voice'] = false;
         unset($datos['whatsapp_media_id']);
     }
 
@@ -1398,7 +1416,32 @@ class MensajeUseCase {
         );
     }
 
-    private function convertirAudioOggWhatsapp(string $origen): ?string
+    /** OGG/Opus mono, el único formato que WhatsApp reproduce como nota de voz. */
+    private function convertirAudioOpusWhatsapp(string $origen): ?string
+    {
+        $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
+
+        return $this->convertirConFfmpeg($origen, [
+            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libopus -b:a 32k -application voip -f ogg '],
+            ['destino' => $base . '-wa-16k.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 16000 -c:a libopus -b:a 24k -application voip -f ogg '],
+        ]);
+    }
+
+    /** Audio normal (sin la marca de nota de voz) para cuando no hay Opus. */
+    private function convertirAudioArchivoWhatsapp(string $origen): ?string
+    {
+        $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
+
+        return $this->convertirConFfmpeg($origen, [
+            ['destino' => $base . '-wa.mp3', 'args' => ' -vn -ac 1 -ar 44100 -c:a libmp3lame -b:a 64k '],
+            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -ac 1 -c:a aac -b:a 64k -movflags +faststart '],
+        ]);
+    }
+
+    /**
+     * @param list<array{destino: string, args: string}> $intentos
+     */
+    private function convertirConFfmpeg(string $origen, array $intentos): ?string
     {
         $ffmpeg = $this->binarioFfmpeg();
         if ($ffmpeg === null) {
@@ -1406,14 +1449,6 @@ class MensajeUseCase {
 
             return null;
         }
-
-        $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
-        $intentos = [
-            ['destino' => $base . '-wa.mp3', 'args' => ' -vn -ac 1 -ar 44100 -c:a libmp3lame -b:a 64k '],
-            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -ac 1 -ar 48000 -c:a libopus -b:a 32k -application voip '],
-            ['destino' => $base . '-wa-16k.ogg', 'args' => ' -vn -ac 1 -ar 16000 -c:a libopus -b:a 24k -application voip '],
-            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -ac 1 -c:a aac -b:a 64k -movflags +faststart '],
-        ];
 
         foreach ($intentos as $intento) {
             $destino = $intento['destino'];
@@ -1439,6 +1474,11 @@ class MensajeUseCase {
         }
 
         return null;
+    }
+
+    private function esWebm(string $ruta, string $mime): bool
+    {
+        return str_ends_with(strtolower($ruta), '.webm') || str_contains($mime, 'webm');
     }
 
     /**

@@ -506,13 +506,8 @@ if (!function_exists('procesarMensajeWhatsappSaliente')) {
                 $audioPayload = ! empty($datos['whatsapp_media_id'])
                     ? ['id' => $datos['whatsapp_media_id']]
                     : ['link' => $datos['media_url']];
-                // Notas de voz del CRM (archivo sin caption): Meta exige voice=true para PTT.
-                $esNotaVoz = ! empty($datos['audio_voice'])
-                    || (
-                        trim((string) ($datos['mensaje'] ?? '')) === ''
-                        || (string) ($datos['mensaje'] ?? '') === '[Audio]'
-                    );
-                if ($esNotaVoz) {
+                // voice=true solo si el archivo ya quedó en OGG/Opus. Con MP3 o M4A el celular no lo reproduce.
+                if (! empty($datos['audio_voice'])) {
                     $audioPayload['voice'] = true;
                 }
                 $payload['audio'] = $audioPayload;

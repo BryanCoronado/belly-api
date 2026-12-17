@@ -6,6 +6,7 @@ $routes->group('v1', ['filter' => ['authFilter', 'whatsappFilter']], static func
     $routes->group('mensaje', ['namespace' => 'Belly\Mensajes\Controllers\Api'], static function ($routes) {
         $routes->post('enviar', 'MensajeController::enviar', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
         $routes->post('reaccionar', 'MensajeController::reaccionar', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
+        $routes->post('escribiendo', 'MensajeController::escribiendo', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
         $routes->post('enviar-plantilla', 'MensajeController::enviarPlantilla', ['filter' => 'permisosFilter:plantillas_mensajes_access,acc_lectura']);
         $routes->get('listar-conversacion/(:num)', 'MensajeController::listarPorConversacion/$1', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);
         $routes->post('subir-archivo', 'MensajeController::subirArchivo', ['filter' => 'permisosFilter:mod_conversaciones_chat_access,acc_lectura']);

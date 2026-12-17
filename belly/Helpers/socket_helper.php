@@ -10,6 +10,24 @@ class SocketHelper
     {
         $datos = self::avisoDeConversacion((int) $conversacionId, $mensaje);
         $datos['motivo'] = 'mensaje';
+        if (is_array($mensaje) && ! empty($mensaje['id'])) {
+            $creado = $mensaje['created_at'] ?? null;
+            if (is_array($creado)) {
+                $creado = $creado['date'] ?? null;
+            }
+            $datos['pieza'] = [
+                'id' => (int) $mensaje['id'],
+                'id_conversacion' => (int) $conversacionId,
+                'id_estado' => (int) ($mensaje['id_estado'] ?? 1),
+                'mensaje' => $mensaje['mensaje'] ?? null,
+                'contesta' => $mensaje['contesta'] ?? null,
+                'media_type' => $mensaje['media_type'] ?? null,
+                'media_url' => $mensaje['media_url'] ?? null,
+                'id_mensaje_whatsapp' => $mensaje['id_mensaje_whatsapp'] ?? null,
+                'cod_error' => $mensaje['cod_error'] ?? null,
+                'created_at' => is_string($creado) && $creado !== '' ? $creado : date('Y-m-d H:i:s'),
+            ];
+        }
 
         return self::emitir('mensaje', $datos);
     }
@@ -30,13 +48,16 @@ class SocketHelper
         return self::emitir('conversacion', $datos);
     }
 
-    public static function emitirReaccion(int $idConversacion, string $emoji): bool
+    public static function emitirReaccion(int $idConversacion, string $emoji, int $idMensaje = 0, string $de = 'cliente'): bool
     {
         $datos = self::avisoDeConversacion($idConversacion, [
             'mensaje' => 'Reaccionó ' . $emoji,
             'contesta' => 'cliente',
         ]);
         $datos['motivo'] = 'reaccion';
+        $datos['id_mensaje'] = $idMensaje;
+        $datos['emoji'] = $emoji;
+        $datos['de'] = $de;
 
         return self::emitir('mensaje', $datos);
     }
@@ -48,6 +69,9 @@ class SocketHelper
         $datos['motivo'] = 'estado';
         $datos['id_mensaje'] = (int) $mensajeId;
         $datos['id_estado'] = (int) $nuevoEstado;
+        if (isset($extra['reaccion']) && is_array($extra['reaccion'])) {
+            $datos['reaccion'] = $extra['reaccion'];
+        }
         if (isset($extra['contesta'])) {
             $datos['contesta'] = $extra['contesta'];
         }
@@ -310,9 +334,9 @@ if (! function_exists('emitir_actualizacion_conversacion_socket')) {
 }
 
 if (! function_exists('emitir_reaccion_socket')) {
-    function emitir_reaccion_socket(int $idConversacion, string $emoji): bool
+    function emitir_reaccion_socket(int $idConversacion, string $emoji, int $idMensaje = 0, string $de = 'cliente'): bool
     {
-        return SocketHelper::emitirReaccion($idConversacion, $emoji);
+        return SocketHelper::emitirReaccion($idConversacion, $emoji, $idMensaje, $de);
     }
 }
 

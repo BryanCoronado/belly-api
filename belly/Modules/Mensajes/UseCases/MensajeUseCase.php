@@ -570,18 +570,35 @@ class MensajeUseCase {
         }
     }
 
-    public function obtenerMensajesPorConversacion($id_conversacion)
+    /**
+     * La página reciente del chat. `antes` trae los anteriores a ese id; `desde` solo los nuevos.
+     *
+     * @return array{mensajes: list<array<string, mixed>>, hay_anteriores: bool}
+     */
+    public function obtenerMensajesPorConversacion($id_conversacion, int $limite = 40, ?int $antes = null, ?int $desde = null)
     {
         $id_conversacion = (int) $id_conversacion;
+        $limite = max(1, min(80, $limite));
         if ($id_conversacion <= 0) {
-            return [];
+            return ['mensajes' => [], 'hay_anteriores' => false];
         }
 
         $mensaje_model = $this->getMensajeProvider();
-        $mensajes = $mensaje_model
-            ->where('id_conversacion', $id_conversacion)
-            ->orderBy('id', 'ASC')
-            ->findAll();
+        $consulta = $mensaje_model->where('id_conversacion', $id_conversacion);
+        $hayAnteriores = false;
+        if ($desde !== null && $desde > 0) {
+            $mensajes = $consulta->where('id >', $desde)->orderBy('id', 'ASC')->findAll(100);
+        } else {
+            if ($antes !== null && $antes > 0) {
+                $consulta->where('id <', $antes);
+            }
+            $traidos = $consulta->orderBy('id', 'DESC')->findAll($limite + 1);
+            $hayAnteriores = count($traidos) > $limite;
+            if ($hayAnteriores) {
+                array_pop($traidos);
+            }
+            $mensajes = array_reverse($traidos);
+        }
 
         $wamidsRespuesta = [];
         foreach ($mensajes as $mensaje) {
@@ -645,7 +662,10 @@ class MensajeUseCase {
             $mensajes_procesados[] = $mensaje_data;
         }
 
-        return $this->enriquecerAutoresMensajes($this->adjuntarReacciones($mensajes_procesados));
+        return [
+            'mensajes' => $this->enriquecerAutoresMensajes($this->adjuntarReacciones($mensajes_procesados)),
+            'hay_anteriores' => $hayAnteriores,
+        ];
     }
 
     /**
@@ -779,7 +799,7 @@ class MensajeUseCase {
         $db = db_connect();
         $db->table('mensaje_reaccion')->where('id_mensaje', $idMensaje)->where('de', $de)->delete();
         if ($emoji === '') {
-            $this->avisarReaccion($idConversacion, $de, '');
+            $this->avisarReaccion($idMensaje, $idConversacion, $de, '');
 
             return;
         }
@@ -793,20 +813,84 @@ class MensajeUseCase {
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
-        $this->avisarReaccion($idConversacion, $de, $emoji);
+        $this->avisarReaccion($idMensaje, $idConversacion, $de, $emoji);
     }
 
-    private function avisarReaccion(int $idConversacion, string $de, string $emoji): void
+    private function avisarReaccion(int $idMensaje, int $idConversacion, string $de, string $emoji): void
     {
         helper('socket');
         if ($de === 'cliente' && $emoji !== '' && function_exists('emitir_reaccion_socket')) {
-            emitir_reaccion_socket($idConversacion, $emoji);
+            emitir_reaccion_socket($idConversacion, $emoji, $idMensaje, $de);
 
             return;
         }
 
         if (function_exists('emitir_estado_mensaje_socket')) {
-            emitir_estado_mensaje_socket(0, 0, ['id_conversacion' => $idConversacion]);
+            emitir_estado_mensaje_socket($idMensaje, 0, [
+                'id_conversacion' => $idConversacion,
+                'reaccion' => ['emoji' => $emoji, 'de' => $de],
+            ]);
+        }
+    }
+
+    /** Muestra «escribiendo…» en el WhatsApp del cliente mientras el asesor redacta. */
+    public function avisarEscribiendo(int $idConversacion): void
+    {
+        if ($idConversacion <= 0) {
+            return;
+        }
+        conversaciones()->exigirAcceso($idConversacion);
+
+        $recientes = $this->getMensajeProvider()
+            ->where('id_conversacion', $idConversacion)
+            ->where('contesta', 'cliente')
+            ->orderBy('id', 'DESC')
+            ->findAll(8);
+        $wamid = '';
+        foreach ($recientes as $fila) {
+            $candidato = trim((string) ($fila->id_mensaje_whatsapp ?? ''));
+            if ($candidato !== '') {
+                $wamid = $candidato;
+                break;
+            }
+        }
+        if ($wamid === '') {
+            return;
+        }
+
+        $conversacionUseCase = new ConversacionUseCase(new ConversacionConfig());
+        $datosConversacion = $conversacionUseCase->obtenerDatosConversacionCompleta($idConversacion, true);
+        $appApi = $datosConversacion['app_entidad'] ?? null;
+        if (! $appApi || empty($appApi->access_token) || empty($appApi->phone_number_id)) {
+            return;
+        }
+        helper('whatsapp');
+        if (whatsapp_es_mock_local($appApi->access_token)) {
+            return;
+        }
+
+        $payload = json_encode([
+            'messaging_product' => 'whatsapp',
+            'status' => 'read',
+            'message_id' => $wamid,
+            'typing_indicator' => ['type' => 'text'],
+        ]);
+        $ch = curl_init('https://graph.facebook.com/v23.0/' . $appApi->phone_number_id . '/messages');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $appApi->access_token,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 4,
+        ]);
+        $respuesta = curl_exec($ch);
+        $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($codigo !== 200 && $codigo !== 201) {
+            log_message('warning', '[WA ESCRIBIENDO] HTTP ' . $codigo . ' ' . substr((string) $respuesta, 0, 180));
         }
     }
 

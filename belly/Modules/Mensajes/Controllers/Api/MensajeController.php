@@ -24,6 +24,21 @@ class MensajeController extends BaseController
         }
     }
 
+    public function escribiendo()
+    {
+        try {
+            $body = $this->request->getJSON(true) ?? [];
+            mensaje()->avisarEscribiendo((int) ($body['id_conversacion'] ?? 0));
+
+            return $this->response->setJSON(['success' => true]);
+        } catch (\Throwable $e) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ])->setStatusCode(400);
+        }
+    }
+
     public function enviar()
     {
         try {
@@ -191,12 +206,21 @@ class MensajeController extends BaseController
         try {
             $idConversacion = (int) $id_conversacion;
             conversaciones()->exigirAcceso($idConversacion);
-            $mensajes = mensaje()->obtenerMensajesPorConversacion($idConversacion);
+            $antes = (int) $this->request->getGet('antes');
+            $desde = (int) $this->request->getGet('desde');
+            $limite = (int) ($this->request->getGet('limite') ?: 40);
+            $pagina = mensaje()->obtenerMensajesPorConversacion(
+                $idConversacion,
+                $limite,
+                $antes > 0 ? $antes : null,
+                $desde > 0 ? $desde : null,
+            );
             $contextoApoyoRecurrente = conversaciones()->construirContextoApoyoRecurrente($idConversacion);
 
             return $this->response->setJSON([
                 'success' => true,
-                'mensajes' => $mensajes,
+                'mensajes' => $pagina['mensajes'],
+                'hay_anteriores' => $pagina['hay_anteriores'],
                 'contexto_apoyo_recurrente' => $contextoApoyoRecurrente,
             ]);
         } catch (\Exception $e) {

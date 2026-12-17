@@ -23,7 +23,9 @@ class DispositivoUseCase
     public function registrar(int $idUsuario, int $idEmpresa, array $datos): array
     {
         $token = trim((string) ($datos['expo_push_token'] ?? ''));
-        if ($token === '' || (! str_starts_with($token, 'ExponentPushToken[') && ! str_starts_with($token, 'ExpoPushToken['))) {
+        $esPush = str_starts_with($token, 'ExponentPushToken[') || str_starts_with($token, 'ExpoPushToken[');
+        $esApp = str_starts_with($token, 'belly-app-') && strlen($token) >= 16 && strlen($token) <= 80;
+        if ($token === '' || (! $esPush && ! $esApp)) {
             throw new DomainException('Token de notificaciones inválido.');
         }
 
@@ -48,6 +50,7 @@ class DispositivoUseCase
             'nombre' => $nombre,
             'activo' => 1,
             'deleted_at' => null,
+            'visto_en' => date('Y-m-d H:i:s'),
         ];
 
         if ($existente instanceof UsuarioDispositivoEntity) {
@@ -86,6 +89,19 @@ class DispositivoUseCase
             'visto_en' => null,
         ]);
         $this->dispositivos->delete($fila->id);
+    }
+
+    /** La app sigue abierta: todos sus dispositivos activos cuentan como conectados. */
+    public function tocarUsuario(int $idUsuario): void
+    {
+        if ($idUsuario <= 0 || ! db_connect()->tableExists('usuario_dispositivo')) {
+            return;
+        }
+        db_connect()->table('usuario_dispositivo')
+            ->where('id_usuario', $idUsuario)
+            ->where('activo', 1)
+            ->where('deleted_at', null)
+            ->update(['visto_en' => date('Y-m-d H:i:s')]);
     }
 
     /** Marca el chat abierto en primer plano para no mandar push duplicado. */
@@ -140,7 +156,7 @@ class DispositivoUseCase
                 continue;
             }
             $token = trim((string) $fila->expo_push_token);
-            if ($token === '') {
+            if ($token === '' || str_starts_with($token, 'belly-app-')) {
                 continue;
             }
 

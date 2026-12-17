@@ -42,6 +42,10 @@ class PresenciaUseCase
                 visto_en = VALUES(visto_en)',
             [(int) $usuario->id, $idEmpresa, $ruta, $impersonando, $ahora, $ahora, $corte]
         );
+
+        if (str_starts_with($ruta, '/app')) {
+            (new \Belly\Usuarios\UseCases\DispositivoUseCase())->tocarUsuario((int) $usuario->id);
+        }
     }
 
     /**

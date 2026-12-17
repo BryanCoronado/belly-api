@@ -1436,8 +1436,7 @@ class MensajeUseCase {
 
         $this->actualizarRutaMediaLocal($datos, $archivo);
         $datos['media_type'] = 'audio';
-        // voice=true hace que Meta acepte el envío y luego lo rechace con 131053.
-        $datos['audio_voice'] = false;
+        $datos['audio_voice'] = $this->esOpusOgg($archivo);
         unset($datos['whatsapp_media_id']);
         $this->logAudio('convertido para WhatsApp', $archivo, $this->mimeArchivoLocal($archivo));
     }
@@ -1447,9 +1446,34 @@ class MensajeUseCase {
         log_message('error', '[WA AUDIO] ' . $paso
             . ' archivo=' . basename($ruta)
             . ' bytes=' . (is_file($ruta) ? (string) filesize($ruta) : '0')
+            . ' duracion=' . $this->duracionAudio($ruta)
             . ' mime=' . ($mime !== '' ? $mime : $this->mimeArchivoLocal($ruta))
             . ' ext=' . strtolower((string) pathinfo($ruta, PATHINFO_EXTENSION))
             . ' ffmpeg=' . ($this->binarioFfmpeg() ?? 'no instalado'));
+    }
+
+    private function duracionAudio(string $ruta): string
+    {
+        if (! is_file($ruta)) {
+            return '?';
+        }
+        foreach (['ffprobe', '/usr/bin/ffprobe', '/usr/local/bin/ffprobe'] as $binario) {
+            $salida = [];
+            $codigo = 1;
+            exec(escapeshellarg($binario) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg($ruta) . ' 2>&1', $salida, $codigo);
+            if ($codigo === 0 && isset($salida[0]) && is_numeric(trim($salida[0]))) {
+                return number_format((float) $salida[0], 2, '.', '') . 's';
+            }
+        }
+
+        return 'sin-ffprobe';
+    }
+
+    private function esOpusOgg(string $ruta): bool
+    {
+        $trozo = (string) file_get_contents($ruta, false, null, 0, 256);
+
+        return str_starts_with($trozo, 'OggS') && str_contains($trozo, 'OpusHead');
     }
 
     private function mimeAudioListoParaWhatsapp(string $mime): bool
@@ -1469,9 +1493,11 @@ class MensajeUseCase {
     {
         $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
 
+        // Chrome deja el audio empezando antes del cero. Desde noviembre 2026 Meta
+        // rechaza ese Ogg con 131053. El filtro pone el primer cuadro en cero.
         return $this->convertirConFfmpeg($origen, $this->formatoEntradaFfmpeg($origen), [
-            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a aac -profile:a aac_low -b:a 96k -movflags +faststart '],
-            ['destino' => $base . '-wa.mp3', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libmp3lame -b:a 96k '],
+            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -map 0:a:0 -af asetpts=N/SR/TB,aresample=first_pts=0 -c:a libopus -b:a 24k -ac 1 -ar 48000 -frame_duration 20 -application voip -f ogg '],
+            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -map 0:a:0 -af asetpts=N/SR/TB,aresample=first_pts=0 -c:a aac -profile:a aac_low -b:a 96k -ac 1 -ar 48000 -movflags +faststart '],
         ]);
     }
 

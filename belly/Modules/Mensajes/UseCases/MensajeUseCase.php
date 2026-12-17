@@ -260,7 +260,6 @@ class MensajeUseCase {
                 $tipo = $datos['media_type'] ?? $tipo;
             }
             if ($tipo === 'audio') {
-                $datos['audio_voice'] = $datos['audio_voice'] ?? true;
                 $this->asegurarAudioCompatibleWhatsapp($datos);
                 $tipo = $datos['media_type'] ?? $tipo;
             }
@@ -280,6 +279,8 @@ class MensajeUseCase {
                 );
             }
 
+            $reintentoAudio = false;
+            enviar:
             $payload = procesarMensajeWhatsappSaliente($datos, $destino);
 
             $datos['mensaje'] = $payload['mensaje_bd'] ?? '[Sin texto]';
@@ -288,6 +289,11 @@ class MensajeUseCase {
             $payloadGraph = $payload;
             unset($payloadGraph['mensaje_bd']);
 
+            if ($tipo === 'audio') {
+                log_message('error', '[WA AUDIO] enviando a Graph media_id=' . ($datos['whatsapp_media_id'] ?? '')
+                    . ' voice=' . (! empty($payloadGraph['audio']['voice']) ? '1' : '0')
+                    . ' archivo=' . basename((string) ($datos['media_path'] ?? '')));
+            }
             log_message('debug', '[WA ENVIAR] Payload Graph API request_id=' . $requestId
                 . ' endpoint=' . $endpoint
                 . ' payload=' . json_encode($payloadGraph, JSON_UNESCAPED_UNICODE));
@@ -304,6 +310,23 @@ class MensajeUseCase {
             curl_close($ch);
 
             $responseData = json_decode($response, true);
+
+            $codigoMeta = (string) ($responseData['error']['code'] ?? '');
+            if ($codigoMeta === '131053' && $tipo === 'audio' && ! $reintentoAudio) {
+                $reintentoAudio = true;
+                log_message('error', '[WA AUDIO] Meta respondió 131053 al enviar. media_id='
+                    . ($datos['whatsapp_media_id'] ?? '')
+                    . ' voice=' . (! empty($datos['audio_voice']) ? '1' : '0')
+                    . ' archivo=' . basename((string) ($datos['media_path'] ?? ''))
+                    . ' respuesta=' . substr((string) $response, 0, 1500)
+                    . '. Se reintenta como M4A.');
+                $this->forzarAudioArchivoWhatsapp($datos);
+                $this->prepararMediaIdWhatsapp($datos, $phone_number_id, $access_token);
+                if (empty($datos['whatsapp_media_id'])) {
+                    throw new \Exception('No se pudo subir el audio a WhatsApp. Revisa que ffmpeg esté instalado en el servidor.');
+                }
+                goto enviar;
+            }
 
             log_message('debug', '[WA ENVIAR] Respuesta Graph API request_id=' . $requestId
                 . ' http_code=' . $http_code
@@ -1353,12 +1376,37 @@ class MensajeUseCase {
     }
 
     /**
-     * Una nota de voz (voice=true) solo se reproduce si es OGG con Opus.
-     * MP3, M4A o WebM con esa marca llegan, pero el celular dice que el archivo falló.
+     * El navegador graba WebM. Si eso se manda como nota de voz, Meta responde 131053
+     * o el celular dice que el archivo falló. Se convierte a M4A/MP3 y se envía como audio normal.
      *
      * @param array<string, mixed> $datos
      */
     private function asegurarAudioCompatibleWhatsapp(array &$datos): void
+    {
+        $datos['audio_voice'] = false;
+        $disco = $this->discoAudioLocal($datos);
+        $mime = $this->mimeArchivoLocal($disco);
+        $this->logAudio('archivo recibido', $disco, $mime);
+        if ($this->mimeAudioListoParaWhatsapp($mime) && ! $this->esWebm($disco, $mime) && ! $this->esOgg($disco, $mime)) {
+            $this->logAudio('se envía sin convertir', $disco, $mime);
+
+            return;
+        }
+
+        $this->reemplazarAudioConvertido($datos, $disco, $mime);
+    }
+
+    /** Segundo intento cuando Meta rechazó el archivo: M4A, sin marca de nota de voz. */
+    private function forzarAudioArchivoWhatsapp(array &$datos): void
+    {
+        $datos['audio_voice'] = false;
+        unset($datos['whatsapp_media_id']);
+        $disco = $this->discoAudioLocal($datos);
+        $this->reemplazarAudioConvertido($datos, $disco, $this->mimeArchivoLocal($disco));
+    }
+
+    /** @param array<string, mixed> $datos */
+    private function discoAudioLocal(array $datos): string
     {
         $referencia = (string) ($datos['media_path'] ?? $datos['media_url'] ?? '');
         $rel = media()->rutaMediaDesdeAlmacenado($referencia);
@@ -1371,30 +1419,15 @@ class MensajeUseCase {
             throw new \Exception('El archivo de audio no existe en disco.');
         }
 
-        $mime = $this->mimeArchivoLocal($disco);
-        $notaVoz = ! empty($datos['audio_voice']);
-        if ($notaVoz) {
-            $ogg = $this->convertirAudioOpusWhatsapp($disco);
-            if ($ogg !== null) {
-                $this->actualizarRutaMediaLocal($datos, $ogg);
-                $datos['media_type'] = 'audio';
-                $datos['audio_voice'] = true;
-                unset($datos['whatsapp_media_id']);
+        return $disco;
+    }
 
-                return;
-            }
-            // Sin Opus no puede ir como nota de voz: se manda como audio normal para que sí se reproduzca.
-            $datos['audio_voice'] = false;
-            log_message('error', '[WhatsApp] No se pudo convertir la nota a OGG/Opus: ' . $disco . ' mime=' . $mime);
-        }
-
-        if ($this->mimeAudioListoParaWhatsapp($mime) && ! $this->esWebm($disco, $mime)) {
-            return;
-        }
-
+    /** @param array<string, mixed> $datos */
+    private function reemplazarAudioConvertido(array &$datos, string $disco, string $mime): void
+    {
         $archivo = $this->convertirAudioArchivoWhatsapp($disco);
         if ($archivo === null) {
-            log_message('error', '[WhatsApp] No se pudo convertir audio: ' . $disco . ' mime=' . $mime);
+            $this->logAudio('ffmpeg no pudo convertir', $disco, $mime);
             throw new \Exception(
                 'El navegador envía notas de voz en WebM; el servidor debe convertirlas con ffmpeg. '
                 . 'En el VPS ejecuta: apt install -y ffmpeg. Formato detectado: ' . $mime
@@ -1405,6 +1438,17 @@ class MensajeUseCase {
         $datos['media_type'] = 'audio';
         $datos['audio_voice'] = false;
         unset($datos['whatsapp_media_id']);
+        $this->logAudio('convertido para WhatsApp', $archivo, $this->mimeArchivoLocal($archivo));
+    }
+
+    private function logAudio(string $paso, string $ruta, string $mime = ''): void
+    {
+        log_message('error', '[WA AUDIO] ' . $paso
+            . ' archivo=' . basename($ruta)
+            . ' bytes=' . (is_file($ruta) ? (string) filesize($ruta) : '0')
+            . ' mime=' . ($mime !== '' ? $mime : $this->mimeArchivoLocal($ruta))
+            . ' ext=' . strtolower((string) pathinfo($ruta, PATHINFO_EXTENSION))
+            . ' ffmpeg=' . ($this->binarioFfmpeg() ?? 'no instalado'));
     }
 
     private function mimeAudioListoParaWhatsapp(string $mime): bool
@@ -1416,25 +1460,14 @@ class MensajeUseCase {
         );
     }
 
-    /** OGG/Opus mono, el único formato que WhatsApp reproduce como nota de voz. */
-    private function convertirAudioOpusWhatsapp(string $origen): ?string
-    {
-        $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
-
-        return $this->convertirConFfmpeg($origen, [
-            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libopus -b:a 32k -application voip -f ogg '],
-            ['destino' => $base . '-wa-16k.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 16000 -c:a libopus -b:a 24k -application voip -f ogg '],
-        ]);
-    }
-
-    /** Audio normal (sin la marca de nota de voz) para cuando no hay Opus. */
+    /** M4A (AAC) o MP3, formatos que WhatsApp reproduce como audio normal. */
     private function convertirAudioArchivoWhatsapp(string $origen): ?string
     {
         $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
 
         return $this->convertirConFfmpeg($origen, [
+            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -ac 1 -ar 44100 -c:a aac -b:a 64k -movflags +faststart '],
             ['destino' => $base . '-wa.mp3', 'args' => ' -vn -ac 1 -ar 44100 -c:a libmp3lame -b:a 64k '],
-            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -ac 1 -c:a aac -b:a 64k -movflags +faststart '],
         ]);
     }
 
@@ -1461,13 +1494,11 @@ class MensajeUseCase {
             $codigo = 1;
             exec($cmd, $salida, $codigo);
             if ($codigo === 0 && is_file($destino) && filesize($destino) > 200) {
-                log_message('error', '[WhatsApp] audio listo para Meta: ' . basename($destino)
-                    . ' bytes=' . filesize($destino)
-                    . ' mime=' . $this->mimeArchivoLocal($destino));
-
                 return $destino;
             }
-            log_message('error', '[WhatsApp] ffmpeg audio intento fallido (' . basename($destino) . '): ' . implode("\n", array_slice($salida, -8)));
+            log_message('error', '[WA AUDIO] ffmpeg falló archivo=' . basename($destino)
+                . ' codigo=' . $codigo
+                . ' salida=' . implode(' | ', array_slice($salida, -6)));
             if (is_file($destino)) {
                 @unlink($destino);
             }
@@ -1479,6 +1510,12 @@ class MensajeUseCase {
     private function esWebm(string $ruta, string $mime): bool
     {
         return str_ends_with(strtolower($ruta), '.webm') || str_contains($mime, 'webm');
+    }
+
+    private function esOgg(string $ruta, string $mime): bool
+    {
+        return str_ends_with(strtolower($ruta), '.ogg')
+            || in_array($mime, ['audio/ogg', 'audio/opus', 'application/ogg'], true);
     }
 
     /**
@@ -1695,10 +1732,11 @@ class MensajeUseCase {
 
         $mime_type = $this->mimeSubidaWhatsappMeta($filePath, $tipoMensaje);
         $peso = filesize($filePath) ?: 0;
-        log_message('debug', '[WhatsApp] Subiendo media a Meta tipo=' . ($tipoMensaje ?: '?')
-            . ' mime=' . $mime_type
-            . ' bytes=' . $peso
-            . ' archivo=' . basename($filePath));
+        if ($tipoMensaje === 'audio') {
+            log_message('error', '[WA AUDIO] subiendo a Meta mime=' . $mime_type
+                . ' bytes=' . $peso
+                . ' archivo=' . basename($filePath));
+        }
 
         $endpoint = "https://graph.facebook.com/v19.0/{$phone_number_id}/media";
         $cfile = new \CURLFile($filePath, $mime_type, basename($filePath));
@@ -1728,9 +1766,11 @@ class MensajeUseCase {
         }
 
         if ($http_code !== 200 && $http_code !== 201) {
-            $responseData = json_decode($response, true);
-            $error_message = $responseData['error']['message'] ?? 'Error desconocido';
-            log_message('error', "Error HTTP al subir media: HTTP {$http_code} - {$error_message}");
+            log_message('error', '[WA AUDIO] Meta rechazó la subida HTTP ' . $http_code
+                . ' tipo=' . ($tipoMensaje ?: '?')
+                . ' mime=' . $mime_type
+                . ' archivo=' . basename($filePath)
+                . ' respuesta=' . substr((string) $response, 0, 1500));
             return null;
         }
 

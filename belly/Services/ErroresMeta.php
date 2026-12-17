@@ -393,8 +393,8 @@ class ErroresMeta
         ],
         '131053' => [
             'titulo' => 'No se pudo subir el archivo',
-            'motivo' => 'La imagen, el video o el documento de la plantilla (o del mensaje) no es un formato que WhatsApp acepte, pesa de más o se rompió al subirlo.',
-            'solucion' => 'Usa JPG/PNG para fotos, MP4 para video, PDF para documentos, dentro de los pesos que permite Meta. En plantillas con encabezado de imagen, vuelve a subir el archivo de ejemplo en WhatsApp Manager y reintenta.',
+            'motivo' => 'La imagen, el audio, el video o el documento no es un formato que WhatsApp acepte, pesa de más o se rompió al subirlo.',
+            'solucion' => 'Las notas de voz del navegador hay que convertirlas a M4A antes de enviarlas. En fotos usa JPG/PNG, en video MP4 y en documentos PDF. En plantillas con imagen, vuelve a subir el archivo de ejemplo en WhatsApp Manager.',
         ],
         '131055' => [
             'titulo' => 'Esta vía solo admite marketing',

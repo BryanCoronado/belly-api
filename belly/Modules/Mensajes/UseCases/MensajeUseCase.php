@@ -648,8 +648,14 @@ class MensajeUseCase {
         return $this->enriquecerAutoresMensajes($this->adjuntarReacciones($mensajes_procesados));
     }
 
-    /** El cliente reaccionó a un mensaje que ya está en el chat. No abre una conversación nueva. */
-    public function aplicarReaccionEntrante(array $message): void
+    /**
+     * Alguien reaccionó en WhatsApp a un mensaje que ya está en el chat.
+     * No abre una conversación nueva.
+     *
+     * @param array<string, mixed> $message
+     * @param array<string, mixed> $value
+     */
+    public function aplicarReaccionEntrante(array $message, array $value = [], ?string $de = null): void
     {
         $objetivo = trim((string) ($message['reaction']['message_id'] ?? ''));
         if ($objetivo === '') {
@@ -663,10 +669,14 @@ class MensajeUseCase {
             return;
         }
 
+        if ($de !== 'cliente' && $de !== 'negocio') {
+            $de = $this->reaccionEsDelNegocio($message, $value) ? 'negocio' : 'cliente';
+        }
+
         $this->guardarReaccion(
             (int) $mensaje->id,
             (int) $mensaje->id_conversacion,
-            'cliente',
+            $de,
             trim((string) ($message['reaction']['emoji'] ?? '')),
             null,
         );
@@ -758,13 +768,18 @@ class MensajeUseCase {
     private function guardarReaccion(int $idMensaje, int $idConversacion, string $de, string $emoji, ?int $idUsuario): void
     {
         if (! db_connect()->tableExists('mensaje_reaccion')) {
+            log_message('error', '[WA REACCION] Falta la tabla mensaje_reaccion.');
+            if ($de === 'negocio') {
+                throw new \DomainException('Falta preparar las reacciones en el servidor.');
+            }
+
             return;
         }
 
         $db = db_connect();
         $db->table('mensaje_reaccion')->where('id_mensaje', $idMensaje)->where('de', $de)->delete();
         if ($emoji === '') {
-            $this->avisarReaccion($idConversacion);
+            $this->avisarReaccion($idConversacion, $de, '');
 
             return;
         }
@@ -778,14 +793,33 @@ class MensajeUseCase {
             'created_at' => date('Y-m-d H:i:s'),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
-        $this->avisarReaccion($idConversacion);
+        $this->avisarReaccion($idConversacion, $de, $emoji);
     }
 
-    private function avisarReaccion(int $idConversacion): void
+    private function avisarReaccion(int $idConversacion, string $de, string $emoji): void
     {
+        helper('socket');
+        if ($de === 'cliente' && $emoji !== '' && function_exists('emitir_reaccion_socket')) {
+            emitir_reaccion_socket($idConversacion, $emoji);
+
+            return;
+        }
+
         if (function_exists('emitir_estado_mensaje_socket')) {
             emitir_estado_mensaje_socket(0, 0, ['id_conversacion' => $idConversacion]);
         }
+    }
+
+    /** @param array<string, mixed> $message @param array<string, mixed> $value */
+    private function reaccionEsDelNegocio(array $message, array $value): bool
+    {
+        $desde = preg_replace('/\D/', '', (string) ($message['from'] ?? ''));
+        $numero = preg_replace('/\D/', '', (string) ($value['metadata']['display_phone_number'] ?? ''));
+        if ($desde === '' || $numero === '') {
+            return false;
+        }
+
+        return $desde === $numero || str_ends_with($desde, $numero) || str_ends_with($numero, $desde);
     }
 
     private function emojiDeReaccion(string $emoji): string

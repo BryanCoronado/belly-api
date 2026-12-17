@@ -30,6 +30,17 @@ class SocketHelper
         return self::emitir('conversacion', $datos);
     }
 
+    public static function emitirReaccion(int $idConversacion, string $emoji): bool
+    {
+        $datos = self::avisoDeConversacion($idConversacion, [
+            'mensaje' => 'Reaccionó ' . $emoji,
+            'contesta' => 'cliente',
+        ]);
+        $datos['motivo'] = 'reaccion';
+
+        return self::emitir('mensaje', $datos);
+    }
+
     public static function emitirEstadoMensaje($mensajeId, $nuevoEstado, $datosMensaje = null): bool
     {
         $extra = is_array($datosMensaje) ? $datosMensaje : [];
@@ -295,6 +306,13 @@ if (! function_exists('emitir_actualizacion_conversacion_socket')) {
     function emitir_actualizacion_conversacion_socket($conversacionData)
     {
         return SocketHelper::emitirActualizacionConversacion($conversacionData);
+    }
+}
+
+if (! function_exists('emitir_reaccion_socket')) {
+    function emitir_reaccion_socket(int $idConversacion, string $emoji): bool
+    {
+        return SocketHelper::emitirReaccion($idConversacion, $emoji);
     }
 }
 

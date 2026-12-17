@@ -38,6 +38,18 @@ class WebhookUseCase
                     }
                 }
 
+                foreach (array_merge($value['message_echoes'] ?? [], $value['smb_message_echoes'] ?? []) as $eco) {
+                    if (! is_array($eco) || ($eco['type'] ?? '') !== 'reaction') {
+                        continue;
+                    }
+
+                    try {
+                        mensaje()->aplicarReaccionEntrante($eco, $value, 'negocio');
+                    } catch (\Throwable $e) {
+                        log_message('error', '[WEBHOOK WA] Reacción: ' . $e->getMessage());
+                    }
+                }
+
                 foreach ($value['statuses'] ?? [] as $status) {
                     if (! is_array($status)) {
                         continue;
@@ -63,7 +75,7 @@ class WebhookUseCase
         helper('whatsapp');
 
         if (($message['type'] ?? '') === 'reaction') {
-            mensaje()->aplicarReaccionEntrante($message);
+            mensaje()->aplicarReaccionEntrante($message, $value);
 
             return;
         }

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Database\Migrations;
+namespace Belly\Mensajes\Database\Migrations;
 
 use CodeIgniter\Database\Migration;
 

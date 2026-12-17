@@ -1436,7 +1436,8 @@ class MensajeUseCase {
 
         $this->actualizarRutaMediaLocal($datos, $archivo);
         $datos['media_type'] = 'audio';
-        $datos['audio_voice'] = $this->esOpusOgg($archivo);
+        // voice=true hace que Meta acepte el envío y luego lo rechace con 131053.
+        $datos['audio_voice'] = false;
         unset($datos['whatsapp_media_id']);
         $this->logAudio('convertido para WhatsApp', $archivo, $this->mimeArchivoLocal($archivo));
     }
@@ -1469,7 +1470,6 @@ class MensajeUseCase {
         $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
 
         return $this->convertirConFfmpeg($origen, $this->formatoEntradaFfmpeg($origen), [
-            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libopus -b:a 48k -application voip -f ogg '],
             ['destino' => $base . '-wa.m4a', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a aac -profile:a aac_low -b:a 96k -movflags +faststart '],
             ['destino' => $base . '-wa.mp3', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libmp3lame -b:a 96k '],
         ]);
@@ -1487,13 +1487,6 @@ class MensajeUseCase {
         }
 
         return ' -fflags +genpts ';
-    }
-
-    private function esOpusOgg(string $ruta): bool
-    {
-        $trozo = (string) file_get_contents($ruta, false, null, 0, 256);
-
-        return str_starts_with($trozo, 'OggS') && str_contains($trozo, 'OpusHead');
     }
 
     /**

@@ -62,6 +62,12 @@ class WebhookUseCase
     {
         helper('whatsapp');
 
+        if (($message['type'] ?? '') === 'reaction') {
+            mensaje()->aplicarReaccionEntrante($message);
+
+            return;
+        }
+
         if (($message['type'] ?? '') === 'system') {
             $this->reconciliarMensajeSistema($message, $value);
 

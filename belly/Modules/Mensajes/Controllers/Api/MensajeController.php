@@ -5,6 +5,25 @@ use App\Controllers\BaseController;
 
 class MensajeController extends BaseController
 {
+    public function reaccionar()
+    {
+        try {
+            $body = $this->request->getJSON(true) ?? [];
+            $datos = mensaje()->reaccionar(
+                (int) ($body['id_conversacion'] ?? 0),
+                trim((string) ($body['id_mensaje_whatsapp'] ?? '')),
+                (string) ($body['emoji'] ?? ''),
+            );
+
+            return $this->response->setJSON(['success' => true, 'data' => $datos]);
+        } catch (\Throwable $e) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ])->setStatusCode(400);
+        }
+    }
+
     public function enviar()
     {
         try {

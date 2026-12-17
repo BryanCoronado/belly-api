@@ -645,7 +645,191 @@ class MensajeUseCase {
             $mensajes_procesados[] = $mensaje_data;
         }
 
-        return $this->enriquecerAutoresMensajes($mensajes_procesados);
+        return $this->enriquecerAutoresMensajes($this->adjuntarReacciones($mensajes_procesados));
+    }
+
+    /** El cliente reaccionó a un mensaje que ya está en el chat. No abre una conversación nueva. */
+    public function aplicarReaccionEntrante(array $message): void
+    {
+        $objetivo = trim((string) ($message['reaction']['message_id'] ?? ''));
+        if ($objetivo === '') {
+            return;
+        }
+
+        $mensaje = $this->getMensajeProvider()->where('id_mensaje_whatsapp', $objetivo)->first();
+        if ($mensaje === null) {
+            log_message('warning', '[WA REACCION] No está el mensaje ' . $objetivo);
+
+            return;
+        }
+
+        $this->guardarReaccion(
+            (int) $mensaje->id,
+            (int) $mensaje->id_conversacion,
+            'cliente',
+            trim((string) ($message['reaction']['emoji'] ?? '')),
+            null,
+        );
+    }
+
+    /**
+     * Reacción del número de la empresa. El mismo emoji otra vez la quita.
+     *
+     * @return array{reacciones: list<array{emoji: string, de: string}>}
+     */
+    public function reaccionar(int $idConversacion, string $wamid, string $emoji): array
+    {
+        if ($idConversacion <= 0 || $wamid === '') {
+            throw new \InvalidArgumentException('Falta el mensaje al que quieres reaccionar.');
+        }
+        conversaciones()->exigirAcceso($idConversacion);
+        $emoji = $this->emojiDeReaccion($emoji);
+
+        $mensaje = $this->getMensajeProvider()
+            ->where('id_conversacion', $idConversacion)
+            ->where('id_mensaje_whatsapp', $wamid)
+            ->first();
+        if ($mensaje === null) {
+            throw new \DomainException('Ese mensaje ya no está en el chat.');
+        }
+
+        $this->enviarReaccionWhatsapp($idConversacion, $wamid, $emoji);
+        $usuario = auth()->getUsuario();
+        $this->guardarReaccion(
+            (int) $mensaje->id,
+            $idConversacion,
+            'negocio',
+            $emoji,
+            $usuario !== null ? (int) $usuario->id : null,
+        );
+
+        $mapa = $this->mapaReacciones([(int) $mensaje->id]);
+
+        return ['reacciones' => $mapa[(int) $mensaje->id] ?? []];
+    }
+
+    private function enviarReaccionWhatsapp(int $idConversacion, string $wamid, string $emoji): void
+    {
+        $conversacionUseCase = new ConversacionUseCase(new ConversacionConfig());
+        $datosConversacion = $conversacionUseCase->obtenerDatosConversacionCompleta($idConversacion, true);
+        $appApi = $datosConversacion['app_entidad'] ?? null;
+        if (! $appApi || empty($appApi->access_token) || empty($appApi->phone_number_id)) {
+            throw new \DomainException('Este número de WhatsApp no está conectado.');
+        }
+
+        helper('whatsapp');
+        $destino = resolver_destino_whatsapp($datosConversacion['telefono'] ?? null, $datosConversacion['wa_user_id'] ?? null);
+        if ($destino === '') {
+            throw new \DomainException('El cliente no tiene teléfono para enviarle la reacción.');
+        }
+        if (whatsapp_es_mock_local($appApi->access_token)) {
+            return;
+        }
+
+        $payload = construir_encabezado_destinatario_whatsapp($destino);
+        $payload['type'] = 'reaction';
+        $payload['reaction'] = [
+            'message_id' => $wamid,
+            'emoji' => $emoji,
+        ];
+
+        $ch = curl_init('https://graph.facebook.com/v19.0/' . $appApi->phone_number_id . '/messages');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $appApi->access_token,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_RETURNTRANSFER => true,
+        ]);
+        $respuesta = curl_exec($ch);
+        $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($codigo === 200 || $codigo === 201) {
+            return;
+        }
+
+        $datos = json_decode((string) $respuesta, true);
+        $aviso = ErroresMeta::deRespuestaGraph(is_array($datos) ? $datos : null);
+        throw new \DomainException($aviso['aviso'] !== '' ? $aviso['aviso'] : 'WhatsApp no aceptó la reacción.');
+    }
+
+    private function guardarReaccion(int $idMensaje, int $idConversacion, string $de, string $emoji, ?int $idUsuario): void
+    {
+        if (! db_connect()->tableExists('mensaje_reaccion')) {
+            return;
+        }
+
+        $db = db_connect();
+        $db->table('mensaje_reaccion')->where('id_mensaje', $idMensaje)->where('de', $de)->delete();
+        if ($emoji === '') {
+            $this->avisarReaccion($idConversacion);
+
+            return;
+        }
+
+        $db->table('mensaje_reaccion')->insert([
+            'id_mensaje' => $idMensaje,
+            'id_conversacion' => $idConversacion,
+            'emoji' => $emoji,
+            'de' => $de,
+            'id_usuario' => $idUsuario,
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $this->avisarReaccion($idConversacion);
+    }
+
+    private function avisarReaccion(int $idConversacion): void
+    {
+        if (function_exists('emitir_estado_mensaje_socket')) {
+            emitir_estado_mensaje_socket(0, 0, ['id_conversacion' => $idConversacion]);
+        }
+    }
+
+    private function emojiDeReaccion(string $emoji): string
+    {
+        $emoji = trim($emoji);
+        if ($emoji === '') {
+            return '';
+        }
+        if (mb_strlen($emoji) > 16) {
+            throw new \InvalidArgumentException('Esa reacción no es un emoji.');
+        }
+
+        return $emoji;
+    }
+
+    /** @param list<array<string, mixed>> $mensajes @return list<array<string, mixed>> */
+    private function adjuntarReacciones(array $mensajes): array
+    {
+        $ids = array_values(array_filter(array_map(static fn (array $m): int => (int) ($m['id'] ?? 0), $mensajes)));
+        $mapa = $this->mapaReacciones($ids);
+        foreach ($mensajes as &$mensaje) {
+            $mensaje['reacciones'] = $mapa[(int) ($mensaje['id'] ?? 0)] ?? [];
+        }
+
+        return $mensajes;
+    }
+
+    /** @param list<int> $ids @return array<int, list<array{emoji: string, de: string}>> */
+    private function mapaReacciones(array $ids): array
+    {
+        if ($ids === [] || ! db_connect()->tableExists('mensaje_reaccion')) {
+            return [];
+        }
+
+        $mapa = [];
+        $filas = db_connect()->table('mensaje_reaccion')->whereIn('id_mensaje', $ids)->get()->getResultArray();
+        foreach ($filas as $fila) {
+            $mapa[(int) $fila['id_mensaje']][] = [
+                'emoji' => (string) $fila['emoji'],
+                'de' => (string) $fila['de'],
+            ];
+        }
+
+        return $mapa;
     }
 
     /**

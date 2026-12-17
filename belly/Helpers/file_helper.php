@@ -190,7 +190,14 @@ if (!function_exists('generarNombreArchivoMedia')) {
         $extension = match($tipo) {
             'image' => 'jpg',
             'video' => 'mp4',
-            'audio' => 'ogg',
+            'audio' => match ($mimeType) {
+                'audio/webm', 'video/webm' => 'webm',
+                'audio/mp4', 'audio/m4a', 'audio/x-m4a' => 'm4a',
+                'audio/mpeg', 'audio/mp3' => 'mp3',
+                'audio/aac' => 'aac',
+                'audio/amr' => 'amr',
+                default => 'ogg',
+            },
             'document' => obtenerExtensionDocumento($mimeType),
             'sticker' => 'webp',
             default => 'bin'

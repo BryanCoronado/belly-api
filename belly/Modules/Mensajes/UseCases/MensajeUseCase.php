@@ -1436,7 +1436,7 @@ class MensajeUseCase {
 
         $this->actualizarRutaMediaLocal($datos, $archivo);
         $datos['media_type'] = 'audio';
-        $datos['audio_voice'] = false;
+        $datos['audio_voice'] = $this->esOpusOgg($archivo);
         unset($datos['whatsapp_media_id']);
         $this->logAudio('convertido para WhatsApp', $archivo, $this->mimeArchivoLocal($archivo));
     }
@@ -1460,21 +1460,46 @@ class MensajeUseCase {
         );
     }
 
-    /** M4A (AAC) o MP3, formatos que WhatsApp reproduce como audio normal. */
+    /**
+     * El navegador graba Opus dentro de WebM, pero el archivo se guarda como .ogg.
+     * Si ffmpeg confía en la extensión, arma un M4A que se reproduce y no suena.
+     */
     private function convertirAudioArchivoWhatsapp(string $origen): ?string
     {
         $base = preg_replace('/\.[^.]+$/', '', $origen) ?: $origen;
 
-        return $this->convertirConFfmpeg($origen, [
-            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -ac 1 -ar 44100 -c:a aac -b:a 64k -movflags +faststart '],
-            ['destino' => $base . '-wa.mp3', 'args' => ' -vn -ac 1 -ar 44100 -c:a libmp3lame -b:a 64k '],
+        return $this->convertirConFfmpeg($origen, $this->formatoEntradaFfmpeg($origen), [
+            ['destino' => $base . '-wa.ogg', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libopus -b:a 48k -application voip -f ogg '],
+            ['destino' => $base . '-wa.m4a', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a aac -profile:a aac_low -b:a 96k -movflags +faststart '],
+            ['destino' => $base . '-wa.mp3', 'args' => ' -vn -map 0:a:0 -ac 1 -ar 48000 -c:a libmp3lame -b:a 96k '],
         ]);
+    }
+
+    /** -f según los bytes reales, no según la extensión del nombre. */
+    private function formatoEntradaFfmpeg(string $ruta): string
+    {
+        $cabecera = (string) file_get_contents($ruta, false, null, 0, 4);
+        if (str_starts_with($cabecera, "\x1A\x45\xDF\xA3")) {
+            return ' -fflags +genpts -f webm ';
+        }
+        if (str_starts_with($cabecera, 'OggS')) {
+            return ' -fflags +genpts -f ogg ';
+        }
+
+        return ' -fflags +genpts ';
+    }
+
+    private function esOpusOgg(string $ruta): bool
+    {
+        $trozo = (string) file_get_contents($ruta, false, null, 0, 256);
+
+        return str_starts_with($trozo, 'OggS') && str_contains($trozo, 'OpusHead');
     }
 
     /**
      * @param list<array{destino: string, args: string}> $intentos
      */
-    private function convertirConFfmpeg(string $origen, array $intentos): ?string
+    private function convertirConFfmpeg(string $origen, string $entrada, array $intentos): ?string
     {
         $ffmpeg = $this->binarioFfmpeg();
         if ($ffmpeg === null) {
@@ -1486,7 +1511,7 @@ class MensajeUseCase {
         foreach ($intentos as $intento) {
             $destino = $intento['destino'];
             $cmd = escapeshellarg($ffmpeg)
-                . ' -y -i ' . escapeshellarg($origen)
+                . ' -y ' . $entrada . ' -i ' . escapeshellarg($origen)
                 . $intento['args']
                 . escapeshellarg($destino)
                 . ' 2>&1';

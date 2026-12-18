@@ -16,12 +16,15 @@ class PushAsesor
     {
         try {
             $motivo = (string) ($aviso['motivo'] ?? 'mensaje');
-            if ($motivo !== 'mensaje' && $motivo !== 'asignada') {
+            if ($motivo !== 'mensaje' && $motivo !== 'asignada' && $motivo !== 'reaccion') {
                 return;
             }
 
             $contesta = (string) ($aviso['contesta'] ?? '');
-            if ($motivo === 'mensaje' && $contesta !== '' && $contesta !== 'cliente') {
+            if (($motivo === 'mensaje' || $motivo === 'reaccion') && $contesta !== '' && $contesta !== 'cliente') {
+                return;
+            }
+            if ($motivo === 'reaccion' && trim((string) ($aviso['emoji'] ?? '')) === '') {
                 return;
             }
 
@@ -39,7 +42,10 @@ class PushAsesor
             $idConversacion = (int) ($aviso['id_conversacion'] ?? 0);
             $titulo = trim((string) ($aviso['nombre'] ?? '')) ?: 'WhatsApp';
             $cuerpo = trim((string) ($aviso['preview'] ?? ''));
-            if ($cuerpo === '') {
+            if ($motivo === 'reaccion') {
+                $emoji = trim((string) ($aviso['emoji'] ?? ''));
+                $cuerpo = $emoji !== '' ? "Reaccionó {$emoji} a tu mensaje" : 'Reaccionó a tu mensaje';
+            } elseif ($cuerpo === '') {
                 $cuerpo = $motivo === 'asignada' ? 'Nueva conversación asignada' : 'Nuevo mensaje';
             }
 

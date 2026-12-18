@@ -70,8 +70,27 @@ class PushAsesor
      */
     private static function enviar(array $tokens, string $titulo, string $cuerpo, array $datos): void
     {
-        $mensajes = [];
+        // Tokens Expo ('ExponentPushToken[...]') por el servicio de Expo; el resto son FCM nativos.
+        $expo = [];
+        $fcm = [];
         foreach ($tokens as $token) {
+            if (str_starts_with($token, 'ExponentPushToken[') || str_starts_with($token, 'ExpoPushToken[')) {
+                $expo[] = $token;
+            } else {
+                $fcm[] = $token;
+            }
+        }
+
+        if ($fcm !== [] && FcmAsesor::disponible()) {
+            FcmAsesor::enviar($fcm, $titulo, $cuerpo, $datos);
+        }
+
+        if ($expo === []) {
+            return;
+        }
+
+        $mensajes = [];
+        foreach ($expo as $token) {
             $mensajes[] = [
                 'to' => $token,
                 'title' => mb_substr($titulo, 0, 80),

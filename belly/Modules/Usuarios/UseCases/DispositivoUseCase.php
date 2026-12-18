@@ -25,7 +25,9 @@ class DispositivoUseCase
         $token = trim((string) ($datos['expo_push_token'] ?? ''));
         $esPush = str_starts_with($token, 'ExponentPushToken[') || str_starts_with($token, 'ExpoPushToken[');
         $esApp = str_starts_with($token, 'belly-app-') && strlen($token) >= 16 && strlen($token) <= 80;
-        if ($token === '' || (! $esPush && ! $esApp)) {
+        // Token nativo de FCM: cadena larga y opaca (sin prefijo Expo).
+        $esFcm = ! $esPush && ! $esApp && (bool) preg_match('/^[A-Za-z0-9_:\.\-]{64,4096}$/', $token);
+        if ($token === '' || (! $esPush && ! $esApp && ! $esFcm)) {
             throw new DomainException('Token de notificaciones inválido.');
         }
 
@@ -89,6 +91,20 @@ class DispositivoUseCase
             'visto_en' => null,
         ]);
         $this->dispositivos->delete($fila->id);
+    }
+
+    /** Quita un token que FCM rechazó (app desinstalada o token rotado). */
+    public function olvidarToken(string $token): void
+    {
+        $token = trim($token);
+        if ($token === '' || ! db_connect()->tableExists('usuario_dispositivo')) {
+            return;
+        }
+        $fila = $this->dispositivos->where('expo_push_token', $token)->first();
+        if ($fila instanceof UsuarioDispositivoEntity) {
+            $this->dispositivos->update($fila->id, ['activo' => 0]);
+            $this->dispositivos->delete($fila->id);
+        }
     }
 
     /** La app sigue abierta: todos sus dispositivos activos cuentan como conectados. */

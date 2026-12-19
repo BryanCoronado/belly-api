@@ -236,7 +236,7 @@ class DispositivoUseCase
                        ' . ($tieneBloqueo ? 'u.app_asesor_bloqueada' : '0 AS app_asesor_bloqueada') . ',
                        up.nombres, up.apellidos, up.foto_url
                 FROM usuario u
-                LEFT JOIN usuario_perfil up ON up.id = u.id
+                LEFT JOIN usuario_perfil up ON up.id_usuario = u.id AND up.deleted_at IS NULL
                 WHERE u.id_empresa = ?
                   AND u.es_bot = 0
                   AND u.deleted_at IS NULL

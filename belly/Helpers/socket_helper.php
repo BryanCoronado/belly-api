@@ -261,7 +261,7 @@ class SocketHelper
             }
         }
         if (! $idEmpresa) {
-            log_message('warning', "[SOCKET] Evento {$evento} sin empresa en contexto; no se emite.");
+            log_message('error', "[SOCKET] Evento {$evento} sin empresa en contexto; no se emite.");
 
             return false;
         }
@@ -270,7 +270,7 @@ class SocketHelper
             try {
                 \Belly\Usuarios\Services\PushAsesor::avisoMensaje($datos);
             } catch (\Throwable $e) {
-                log_message('warning', '[PUSH] ' . $e->getMessage());
+                log_message('error', '[PUSH] ' . $e->getMessage());
             }
         }
 

@@ -16,12 +16,15 @@ class PushAsesor
     {
         try {
             $motivo = (string) ($aviso['motivo'] ?? 'mensaje');
+            $idConversacion = (int) ($aviso['id_conversacion'] ?? 0);
             if ($motivo !== 'mensaje' && $motivo !== 'asignada' && $motivo !== 'reaccion') {
                 return;
             }
 
             $contesta = (string) ($aviso['contesta'] ?? '');
             if (($motivo === 'mensaje' || $motivo === 'reaccion') && $contesta !== '' && $contesta !== 'cliente') {
+                self::traza("chat {$idConversacion}: lo escribió {$contesta}, no el cliente; sin aviso.");
+
                 return;
             }
             if ($motivo === 'reaccion' && trim((string) ($aviso['emoji'] ?? '')) === '') {
@@ -36,10 +39,11 @@ class PushAsesor
                 }
             }
             if ($destinos === []) {
+                self::traza("chat {$idConversacion}: sin asesor asignado; sin aviso.");
+
                 return;
             }
 
-            $idConversacion = (int) ($aviso['id_conversacion'] ?? 0);
             $titulo = trim((string) ($aviso['nombre'] ?? '')) ?: 'WhatsApp';
             $cuerpo = trim((string) ($aviso['preview'] ?? ''));
             if ($motivo === 'reaccion') {
@@ -58,15 +62,26 @@ class PushAsesor
             }
             $tokens = array_values(array_unique($tokens));
             if ($tokens === []) {
+                self::traza("chat {$idConversacion}: usuario(s) " . implode(',', $destinos) . ' sin celular con push o con el chat abierto; sin aviso.');
+
                 return;
             }
 
+            self::traza("chat {$idConversacion}: {$motivo} a usuario(s) " . implode(',', $destinos) . ', ' . count($tokens) . ' celular(es).');
             self::enviar($tokens, $titulo, $cuerpo, [
                 'id_conversacion' => $idConversacion,
                 'motivo' => $motivo,
             ]);
         } catch (\Throwable $e) {
-            log_message('warning', '[PUSH] ' . $e->getMessage());
+            log_message('error', '[PUSH] ' . $e->getMessage());
+        }
+    }
+
+    /** Con PUSH_LOG=true en .env, deja en el log por qué se envió o no cada aviso. */
+    public static function traza(string $texto): void
+    {
+        if (filter_var(env('PUSH_LOG', false), FILTER_VALIDATE_BOOLEAN)) {
+            log_message('error', '[PUSH] ' . $texto);
         }
     }
 
@@ -87,8 +102,12 @@ class PushAsesor
             }
         }
 
-        if ($fcm !== [] && FcmAsesor::disponible()) {
-            FcmAsesor::enviar($fcm, $titulo, $cuerpo, $datos);
+        if ($fcm !== []) {
+            if (FcmAsesor::disponible()) {
+                FcmAsesor::enviar($fcm, $titulo, $cuerpo, $datos);
+            } else {
+                log_message('error', '[PUSH FCM] No se pudo leer la clave de Firebase; ' . count($fcm) . ' aviso(s) sin enviar.');
+            }
         }
 
         if ($expo === []) {
@@ -132,7 +151,7 @@ class PushAsesor
             curl_close($ch);
 
             if ($codigo < 200 || $codigo >= 300) {
-                log_message('warning', "[PUSH] Expo HTTP {$codigo} {$error} " . substr((string) $respuesta, 0, 200));
+                log_message('error', "[PUSH] Expo HTTP {$codigo} {$error} " . substr((string) $respuesta, 0, 200));
             }
         }
     }

@@ -87,9 +87,12 @@ class FcmAsesor
 
             if ($codigo === 404 || $codigo === 400) {
                 // Token muerto (app desinstalada / token rotado): dejar de usarlo.
+                log_message('error', "[PUSH FCM] Token rechazado (HTTP {$codigo}), se desactiva: " . substr((string) $respuesta, 0, 200));
                 (new \Belly\Usuarios\UseCases\DispositivoUseCase())->olvidarToken($token);
             } elseif ($codigo < 200 || $codigo >= 300) {
-                log_message('warning', "[PUSH FCM] HTTP {$codigo} {$error} " . substr((string) $respuesta, 0, 200));
+                log_message('error', "[PUSH FCM] HTTP {$codigo} {$error} " . substr((string) $respuesta, 0, 200));
+            } else {
+                PushAsesor::traza('FCM aceptó el aviso.');
             }
         }
     }
@@ -133,7 +136,7 @@ class FcmAsesor
         $cuerpo = self::base64url(json_encode($claims));
         $firma = '';
         if (! openssl_sign("{$cabecera}.{$cuerpo}", $firma, (string) $credenciales['private_key'], OPENSSL_ALGO_SHA256)) {
-            log_message('warning', '[PUSH FCM] No se pudo firmar el JWT.');
+            log_message('error', '[PUSH FCM] No se pudo firmar el JWT.');
 
             return null;
         }
@@ -157,7 +160,7 @@ class FcmAsesor
 
         $datos = json_decode((string) $respuesta, true);
         if ($codigo < 200 || $codigo >= 300 || ! is_array($datos) || empty($datos['access_token'])) {
-            log_message('warning', "[PUSH FCM] Token OAuth HTTP {$codigo} " . substr((string) $respuesta, 0, 200));
+            log_message('error', "[PUSH FCM] Token OAuth HTTP {$codigo} " . substr((string) $respuesta, 0, 200));
 
             return null;
         }

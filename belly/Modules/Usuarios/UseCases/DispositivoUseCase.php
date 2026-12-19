@@ -30,6 +30,7 @@ class DispositivoUseCase
         if ($token === '' || (! $esPush && ! $esApp && ! $esFcm)) {
             throw new DomainException('Token de notificaciones inválido.');
         }
+        $this->asegurarUsuarioDeEmpresa($idUsuario, $idEmpresa);
 
         $plataforma = strtolower(trim((string) ($datos['plataforma'] ?? 'android')));
         if (! in_array($plataforma, ['ios', 'android'], true)) {
@@ -56,17 +57,24 @@ class DispositivoUseCase
         ];
 
         if ($existente instanceof UsuarioDispositivoEntity) {
-            $this->dispositivos->update($existente->id, $fila);
-
-            return $this->aArray($this->dispositivos->find($existente->id));
+            // El modelo no deja escribir deleted_at: si la fila quedó borrada, se reactiva directo.
+            db_connect()->table('usuario_dispositivo')
+                ->where('id', $existente->id)
+                ->update($fila + ['updated_at' => date('Y-m-d H:i:s')]);
+            $guardado = $this->dispositivos->find($existente->id);
+        } else {
+            $id = $this->dispositivos->insert($fila);
+            if (! $id) {
+                throw new DomainException('No se pudo registrar el dispositivo.');
+            }
+            $guardado = $this->dispositivos->find($id);
         }
 
-        $id = $this->dispositivos->insert($fila);
-        if (! $id) {
-            throw new DomainException('No se pudo registrar el dispositivo.');
+        if (! $guardado instanceof UsuarioDispositivoEntity || (int) $guardado->activo !== 1) {
+            throw new DomainException('No se pudo dejar activo el dispositivo.');
         }
 
-        return $this->aArray($this->dispositivos->find($id));
+        return $this->aArray($guardado);
     }
 
     public function desactivar(int $idUsuario, string $token): void
@@ -77,6 +85,7 @@ class DispositivoUseCase
         }
 
         $fila = $this->dispositivos
+            ->withDeleted()
             ->where('expo_push_token', $token)
             ->where('id_usuario', $idUsuario)
             ->first();
@@ -85,25 +94,35 @@ class DispositivoUseCase
             return;
         }
 
-        $this->dispositivos->update($fila->id, [
-            'activo' => 0,
-            'id_conversacion_abierta' => null,
-            'visto_en' => null,
-        ]);
-        $this->dispositivos->delete($fila->id);
+        // Solo se apaga: la fila queda para que el mismo celular vuelva a activarse al entrar.
+        db_connect()->table('usuario_dispositivo')
+            ->where('id', $fila->id)
+            ->update([
+                'activo' => 0,
+                'id_conversacion_abierta' => null,
+                'visto_en' => null,
+                'deleted_at' => null,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
     }
 
-    /** Quita un token que FCM rechazó (app desinstalada o token rotado). */
+    /** Apaga un token que FCM dio por muerto (app desinstalada o token rotado). */
     public function olvidarToken(string $token): void
     {
         $token = trim($token);
         if ($token === '' || ! db_connect()->tableExists('usuario_dispositivo')) {
             return;
         }
-        $fila = $this->dispositivos->where('expo_push_token', $token)->first();
+        $fila = $this->dispositivos->withDeleted()->where('expo_push_token', $token)->first();
         if ($fila instanceof UsuarioDispositivoEntity) {
-            $this->dispositivos->update($fila->id, ['activo' => 0]);
-            $this->dispositivos->delete($fila->id);
+            db_connect()->table('usuario_dispositivo')
+                ->where('id', $fila->id)
+                ->update([
+                    'activo' => 0,
+                    'id_conversacion_abierta' => null,
+                    'deleted_at' => null,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
         }
     }
 
@@ -113,11 +132,23 @@ class DispositivoUseCase
         if ($idUsuario <= 0 || ! db_connect()->tableExists('usuario_dispositivo')) {
             return;
         }
+        if ($this->appBloqueada($idUsuario)) {
+            return;
+        }
+
+        $ahora = date('Y-m-d H:i:s');
+        // Registro a medias (activo pero marcado borrado): la app está abierta, se reactiva.
+        db_connect()->table('usuario_dispositivo')
+            ->where('id_usuario', $idUsuario)
+            ->where('activo', 1)
+            ->where('deleted_at IS NOT NULL')
+            ->update(['deleted_at' => null, 'visto_en' => $ahora, 'updated_at' => $ahora]);
+
         db_connect()->table('usuario_dispositivo')
             ->where('id_usuario', $idUsuario)
             ->where('activo', 1)
             ->where('deleted_at', null)
-            ->update(['visto_en' => date('Y-m-d H:i:s')]);
+            ->update(['visto_en' => $ahora]);
     }
 
     /** Marca el chat abierto en primer plano para no mandar push duplicado. */
@@ -129,19 +160,29 @@ class DispositivoUseCase
         }
 
         $fila = $this->dispositivos
+            ->withDeleted()
             ->where('expo_push_token', $token)
             ->where('id_usuario', $idUsuario)
-            ->where('activo', 1)
             ->first();
 
         if (! $fila instanceof UsuarioDispositivoEntity) {
             throw new DomainException('Dispositivo no registrado.');
         }
+        if ($this->appBloqueada($idUsuario)) {
+            throw new DomainException('La app está bloqueada para este usuario.');
+        }
 
-        $this->dispositivos->update($fila->id, [
-            'id_conversacion_abierta' => $idConversacion && $idConversacion > 0 ? $idConversacion : null,
-            'visto_en' => date('Y-m-d H:i:s'),
-        ]);
+        // Sesión válida: si el registro quedó apagado o borrado a medias, se reactiva aquí.
+        db_connect()->table('usuario_dispositivo')
+            ->where('id', $fila->id)
+            ->where('id_usuario', $idUsuario)
+            ->update([
+                'activo' => 1,
+                'deleted_at' => null,
+                'id_conversacion_abierta' => $idConversacion && $idConversacion > 0 ? $idConversacion : null,
+                'visto_en' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
     }
 
     /**
@@ -159,8 +200,21 @@ class DispositivoUseCase
             return [];
         }
 
+        if ($this->appBloqueada($idUsuario)) {
+            return [];
+        }
+
+        $idEmpresa = $this->empresaDeUsuario($idUsuario);
+        $idEmpresaChat = $idConversacion ? $this->empresaDeConversacion($idConversacion) : 0;
+        if ($idEmpresa <= 0 || ($idEmpresaChat > 0 && $idEmpresaChat !== $idEmpresa)) {
+            return [];
+        }
+
+        $this->sanarRegistros($idUsuario);
+
         $filas = $this->dispositivos
             ->where('id_usuario', $idUsuario)
+            ->where('id_empresa', $idEmpresa)
             ->where('activo', 1)
             ->findAll();
 
@@ -192,6 +246,67 @@ class DispositivoUseCase
         return array_values(array_unique($tokens));
     }
 
+    /** Por qué este usuario no tiene a dónde recibir el aviso. */
+    public function motivoSinAviso(int $idUsuario, ?int $idConversacion = null): string
+    {
+        if ($idUsuario <= 0) {
+            return 'usuario inválido';
+        }
+        if ($this->appBloqueada($idUsuario)) {
+            return 'app bloqueada';
+        }
+        $idEmpresa = $this->empresaDeUsuario($idUsuario);
+        if ($idEmpresa <= 0) {
+            return 'usuario sin empresa';
+        }
+        if ($idConversacion) {
+            $idEmpresaChat = $this->empresaDeConversacion($idConversacion);
+            if ($idEmpresaChat > 0 && $idEmpresaChat !== $idEmpresa) {
+                return 'el chat es de otra empresa';
+            }
+        }
+        if (! db_connect()->tableExists('usuario_dispositivo')) {
+            return 'falta la tabla de dispositivos';
+        }
+
+        $filas = $this->dispositivos->withDeleted()->where('id_usuario', $idUsuario)->findAll();
+        if ($filas === []) {
+            return 'sin celular registrado';
+        }
+
+        $conPush = false;
+        $apagado = false;
+        $chatAbierto = false;
+        foreach ($filas as $fila) {
+            if (! $fila instanceof UsuarioDispositivoEntity) {
+                continue;
+            }
+            $token = trim((string) $fila->expo_push_token);
+            if ($token === '' || str_starts_with($token, 'belly-app-')) {
+                continue;
+            }
+            $conPush = true;
+            if ((int) $fila->activo !== 1) {
+                $apagado = true;
+                continue;
+            }
+            if ($idConversacion && (int) $fila->id_conversacion_abierta === $idConversacion) {
+                $chatAbierto = true;
+            }
+        }
+        if (! $conPush) {
+            return 'el celular no dio permiso de notificaciones';
+        }
+        if ($chatAbierto) {
+            return 'tiene ese chat abierto en la app';
+        }
+        if ($apagado) {
+            return 'celular apagado por cierre de sesión o token vencido';
+        }
+
+        return 'sin celular activo';
+    }
+
     /** Desactiva todos los dispositivos del usuario (p. ej. al bloquearle la app). */
     public function desactivarTodosDeUsuario(int $idUsuario): void
     {
@@ -208,13 +323,74 @@ class DispositivoUseCase
             if (! $fila instanceof UsuarioDispositivoEntity) {
                 continue;
             }
-            $this->dispositivos->update($fila->id, [
-                'activo' => 0,
-                'id_conversacion_abierta' => null,
-                'visto_en' => null,
-            ]);
-            $this->dispositivos->delete($fila->id);
+            db_connect()->table('usuario_dispositivo')
+                ->where('id', $fila->id)
+                ->update([
+                    'activo' => 0,
+                    'id_conversacion_abierta' => null,
+                    'visto_en' => null,
+                    'deleted_at' => null,
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
         }
+    }
+
+    private function asegurarUsuarioDeEmpresa(int $idUsuario, int $idEmpresa): void
+    {
+        if ($idUsuario <= 0 || $idEmpresa <= 0 || $this->empresaDeUsuario($idUsuario) !== $idEmpresa) {
+            throw new DomainException('El usuario no pertenece a esta empresa.');
+        }
+        if ($this->appBloqueada($idUsuario)) {
+            throw new DomainException('La app está bloqueada para este usuario.');
+        }
+    }
+
+    private function empresaDeUsuario(int $idUsuario): int
+    {
+        $fila = db_connect()->table('usuario')
+            ->select('id_empresa')
+            ->where('id', $idUsuario)
+            ->where('deleted_at', null)
+            ->get()
+            ->getRowArray();
+
+        return (int) ($fila['id_empresa'] ?? 0);
+    }
+
+    private function empresaDeConversacion(int $idConversacion): int
+    {
+        $fila = db_connect()->table('conversacion')
+            ->select('id_empresa')
+            ->where('id', $idConversacion)
+            ->get()
+            ->getRowArray();
+
+        return (int) ($fila['id_empresa'] ?? 0);
+    }
+
+    private function appBloqueada(int $idUsuario): bool
+    {
+        $db = db_connect();
+        if (! $db->fieldExists('app_asesor_bloqueada', 'usuario')) {
+            return false;
+        }
+        $fila = $db->table('usuario')
+            ->select('app_asesor_bloqueada')
+            ->where('id', $idUsuario)
+            ->get()
+            ->getRowArray();
+
+        return (int) ($fila['app_asesor_bloqueada'] ?? 0) === 1;
+    }
+
+    /** Reactiva filas que quedaron activas pero marcadas como borradas. */
+    private function sanarRegistros(int $idUsuario): void
+    {
+        db_connect()->table('usuario_dispositivo')
+            ->where('id_usuario', $idUsuario)
+            ->where('activo', 1)
+            ->where('deleted_at IS NOT NULL')
+            ->update(['deleted_at' => null, 'updated_at' => date('Y-m-d H:i:s')]);
     }
 
     /**

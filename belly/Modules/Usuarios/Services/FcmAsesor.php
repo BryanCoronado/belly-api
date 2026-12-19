@@ -85,9 +85,8 @@ class FcmAsesor
             $error = curl_error($ch);
             curl_close($ch);
 
-            if ($codigo === 404 || $codigo === 400) {
-                // Token muerto (app desinstalada / token rotado): dejar de usarlo.
-                log_message('error', "[PUSH FCM] Token rechazado (HTTP {$codigo}), se desactiva: " . substr((string) $respuesta, 0, 200));
+            if (self::tokenMuerto($codigo, (string) $respuesta)) {
+                log_message('error', "[PUSH FCM] Token vencido (HTTP {$codigo}), se apaga: " . substr((string) $respuesta, 0, 200));
                 (new \Belly\Usuarios\UseCases\DispositivoUseCase())->olvidarToken($token);
             } elseif ($codigo < 200 || $codigo >= 300) {
                 log_message('error', "[PUSH FCM] HTTP {$codigo} {$error} " . substr((string) $respuesta, 0, 200));
@@ -95,6 +94,22 @@ class FcmAsesor
                 PushAsesor::traza('FCM aceptó el aviso.');
             }
         }
+    }
+
+    /** Solo se apaga el token si Google dice que ya no sirve. Un 400 de formato no lo toca. */
+    private static function tokenMuerto(int $codigo, string $respuesta): bool
+    {
+        if ($codigo === 404) {
+            return true;
+        }
+        if ($codigo !== 400 && $codigo !== 403) {
+            return false;
+        }
+        $texto = strtoupper($respuesta);
+
+        return str_contains($texto, 'UNREGISTERED')
+            || str_contains($texto, 'NOT_FOUND')
+            || (str_contains($texto, 'INVALID_ARGUMENT') && (str_contains($texto, 'TOKEN') || str_contains($texto, 'REGISTRATION')));
     }
 
     /** @return array<string, mixed>|null */

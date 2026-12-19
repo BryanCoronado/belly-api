@@ -62,7 +62,11 @@ class PushAsesor
             }
             $tokens = array_values(array_unique($tokens));
             if ($tokens === []) {
-                self::traza("chat {$idConversacion}: usuario(s) " . implode(',', $destinos) . ' sin celular con push o con el chat abierto; sin aviso.');
+                $motivos = [];
+                foreach ($destinos as $idUsuario) {
+                    $motivos[] = $idUsuario . ': ' . $casos->motivoSinAviso($idUsuario, $idConversacion > 0 ? $idConversacion : null);
+                }
+                self::traza("chat {$idConversacion}: sin aviso (" . implode('; ', $motivos) . ').');
 
                 return;
             }
